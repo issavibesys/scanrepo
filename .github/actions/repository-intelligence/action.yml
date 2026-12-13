@@ -1,0 +1,38 @@
+name: Repository Intelligence
+description: Read-only bilingual repository inventory and optional AI analysis
+inputs:
+  mode:
+    description: 'static or ai (explicit approval to send selected code to the configured provider)'
+    default: static
+  model:
+    description: OpenAI-compatible chat model ID
+    default: ''
+  max_calls:
+    description: Maximum AI requests per run including synthesis
+    default: '40'
+  exclude:
+    description: Additional comma-separated glob patterns (repository-relative)
+    default: ''
+  output:
+    description: New report directory, relative to RUNNER_TEMP
+    default: repository-intelligence
+  require_complete:
+    description: Fail if any tracked file is not analyzed by AI (including exclusions)
+    default: 'false'
+outputs:
+  report_path:
+    description: Absolute report directory
+    value: ${{ steps.audit.outputs.report_path }}
+runs:
+  using: composite
+  steps:
+    - id: audit
+      shell: bash
+      env:
+        AUDIT_MODE: ${{ inputs.mode }}
+        AUDIT_MODEL: ${{ inputs.model }}
+        AUDIT_MAX_CALLS: ${{ inputs.max_calls }}
+        AUDIT_EXCLUDE: ${{ inputs.exclude }}
+        AUDIT_OUTPUT: ${{ inputs.output }}
+        AUDIT_REQUIRE_COMPLETE: ${{ inputs.require_complete }}
+      run: python3 "$GITHUB_ACTION_PATH/audit.py"
