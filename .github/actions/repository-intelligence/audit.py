@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from graph import python_graph, declared_dependencies
 
 PROMPT = Path(__file__).with_name('PROMPT.md').read_text(encoding='utf-8')
 DENY = ('*.pem','*.key','*.p12','*.pfx','*.jks','*.keystore','*.sqlite*','*.db','*.lock','*lock.json','*lock.yaml','*.min.js','*.map','*.zip','*.tar*','*.png','*.jpg','*.pdf','*.woff*','*.exe','*.dll','*.so','*.der','*.crt','*.cer','*credentials*','*secrets*','*secret*','*.env*','*.npmrc','*.pypirc','*.netrc','*.gitmodules','*id_rsa*','*id_ed25519*')
@@ -20,7 +21,7 @@ IMPORT = re.compile(r'^\s*(?:import\b|from\s+\S+\s+import\b|use\b|using\b|#inclu
 
 
 def git(*args):
-    return subprocess.check_output(['git', *args], stderr=subprocess.DEVNULL)
+    return subprocess.check_output(['git', *args], stderr=subprocess.DEVNULL, timeout=60, env={**os.environ,'GIT_NO_REPLACE_OBJECTS':'1'})
 
 
 def excluded(path, patterns):
@@ -120,7 +121,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class AI:
     def __init__(self, mode, model, limit):
-        self.calls=0; self.limit=limit; self.model=model; self.mode=mode
+        self.calls=0; self.limit=limit; self.model=model; self.mode=mode; self.blocked=False
         if mode not in ('static','ai') or not 1<=limit<=10000:
             raise ValueError('Invalid mode or request cap')
         if mode=='ai':
@@ -130,13 +131,18 @@ class AI:
             if url.scheme!='https' or not url.hostname or url.username or url.password or url.query or url.fragment or not self.key or not model:
                 raise ValueError('AI requires HTTPS AUDIT_API_URL, AUDIT_API_KEY and model')
     def request(self, data, synthesis=False):
-        if self.mode!='ai' or self.calls>=self.limit:
+        if self.mode!='ai' or self.calls>=self.limit or self.blocked:
             raise RuntimeError('AI disabled or request cap reached')
         self.calls+=1
         payload=dict(model=self.model, messages=[dict(role='system',content=PROMPT),dict(role='user',content=json.dumps(data,ensure_ascii=True))], max_tokens=6000)
         req=urllib.request.Request(self.url+'/chat/completions', data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json'})
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=120) as response:
-            raw=json.loads(response.read(4_000_000))
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=120) as response:
+                raw=json.loads(response.read(4_000_000))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (400,401,403,404,429):
+                self.blocked=True
+            raise
         choice=raw['choices'][0]
         if choice.get('finish_reason') not in ('stop',None):
             raise ValueError('Incomplete provider response')
@@ -187,16 +193,28 @@ def main():
         with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f: f.write(f'report_path={out}\n')
     commit=git('rev-parse','HEAD').decode().strip()
     rows=list(inventory(commit,patterns)); all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
+    graph_sources={}; graph_bytes=0; graph_skipped=[]; dependencies=[]
+    # Hard resource budgets: every unprocessed tracked entry remains in inventory.
+    scanned_bytes=0; static_budget=64_000_000; graph_budget=16_000_000
     for row in rows:
         if row['status']!='eligible': continue
+        if scanned_bytes+row['size']>static_budget:
+            row['status']='static_budget_exhausted'; continue
+        scanned_bytes+=row['size']
         try:
             raw=git('cat-file','blob',row['blob'])
             source=raw.decode('utf-8')
             if '\x00' in source: raise UnicodeError()
-        except (UnicodeError,subprocess.CalledProcessError):
+        except (UnicodeError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
             row['status']='binary_or_unreadable'; continue
         if SENSITIVE.search(source):
             row['status']='potential_secret_excluded'; continue
+        dependencies.extend(declared_dependencies(row['path'],source))
+        if row['path'].endswith('.py'):
+            if graph_bytes+len(raw)<=graph_budget:
+                graph_sources[row['path']]=source; graph_bytes+=len(raw)
+            else:
+                graph_skipped.append(row['path'])
         syms, parser=symbols_for(row['path'],source)
         row.update(parser=parser, lines=len(source.splitlines()), symbols=len(syms), imports=[i for i,line in enumerate(source.splitlines(),1) if IMPORT.match(line)])
         all_symbols.extend(dict(path=row['path'],**s) for s in syms)
@@ -208,7 +226,7 @@ def main():
         documented=set()
         for index,(start,end,content) in enumerate(chunks):
             # Reserve one request for synthesis when possible.
-            if ai.calls>=max(1,ai.limit-1): break
+            if ai.blocked or ai.calls>=max(1,ai.limit-1): break
             data=dict(mode='slice',commit=commit,path=row['path'],start=start,end=end,source=content)
             try:
                 obj=ai.request(data)
@@ -218,7 +236,7 @@ def main():
                 continue
             ident=hashlib.sha256((row['path']+'\0'+str(index)).encode(errors='surrogateescape')).hexdigest()[:24]
             results.append(dict(path=row['path'],start=start,end=end,id=ident,unresolved=obj['unresolved'],symbols=obj['symbols']))
-            all_edges.extend(dict(path=row['path'],**e) for e in obj['edges'])
+            all_edges.extend(dict(e, path=row['path'], producer='ai_unverified', claimed_certainty=e['certainty'], certainty='unknown') for e in obj['edges'])
             documented.update((x['name'],x['line']) for x in obj['symbols'])
             row['analyzed']+=1; row['unresolved_count']+=len(obj['unresolved'])
             for lang in ('en','nl'):
@@ -233,16 +251,20 @@ def main():
         size=len(json.dumps(item,ensure_ascii=True))
         if used+size>65000: break
         included.append(item); used+=size
-    if included and ai.calls<ai.limit:
+    if included and ai.calls<ai.limit and not ai.blocked:
         try:
             synthesis=ai.request(dict(mode='synthesis',commit=commit,total_files=len(rows),total_successful_slices=len(synthesis_groups),included_slices=len(included),evidence=included),True)
         except Exception as exc:
             results.append(dict(stage='synthesis',error=type(exc).__name__))
+    graph=python_graph(graph_sources)
+    graph['skipped_by_graph_budget']=graph_skipped
+    graph['scope']='processed Python sources only; consult inventory for excluded files'
+    all_edges.extend(graph['edges'])
     status_counts={s:sum(r['status']==s for r in rows) for s in sorted({r['status'] for r in rows})}
     # Processing completeness does not imply semantic or runtime completeness.
     complete=bool(rows) and mode=='ai' and all(r['status'] in ('ai_slices_processed','empty_file') for r in rows) and synthesis is not None and len(included)==len(synthesis_groups) and not any(r.get('unresolved_count',0) or r.get('unmatched_symbols') for r in rows)
-    manifest=dict(commit=commit,mode=mode,tracked_files=len(rows),statuses=status_counts,ai_calls=ai.calls,ai_call_limit=ai.limit,synthesis_included=len(included),synthesis_available=len(synthesis_groups),synthesis_generated=bool(synthesis),unmatched_detected_symbols=sum(len(r.get('unmatched_symbols',[])) for r in rows),processing_gate_passed=complete,runtime_verified=False,semantic_completeness_verified=False)
-    write_json(out/'manifest.json',manifest); write_json(out/'inventory.json',rows); write_json(out/'symbols.json',all_symbols); write_json(out/'edges.json',all_edges); write_json(out/'slices.json',results)
+    manifest=dict(schema_version=2,commit=commit,mode=mode,static_bytes=scanned_bytes,static_byte_limit=static_budget,graph_bytes=graph_bytes,graph_byte_limit=graph_budget,graph_skipped=len(graph_skipped),provider_blocked=ai.blocked,tracked_files=len(rows),statuses=status_counts,ai_calls=ai.calls,ai_call_limit=ai.limit,synthesis_included=len(included),synthesis_available=len(synthesis_groups),synthesis_generated=bool(synthesis),unmatched_detected_symbols=sum(len(r.get('unmatched_symbols',[])) for r in rows),processing_gate_passed=complete,runtime_verified=False,semantic_completeness_verified=False)
+    write_json(out/'manifest.json',manifest); write_json(out/'inventory.json',rows); write_json(out/'symbols.json',all_symbols); write_json(out/'edges.json',all_edges); write_json(out/'slices.json',results); write_json(out/'python-graph.json',graph); write_json(out/'dependencies.json',dict(schema_version=1,scope='declared names only; not a resolved SBOM',dependencies=dependencies))
     for lang in ('en','nl'):
         folder=out/lang; folder.mkdir(exist_ok=True)
         title='Repository intelligence' if lang=='en' else 'Repository-inzicht'
@@ -255,6 +277,8 @@ def main():
         (folder/'README.md').write_text(overview,encoding='utf-8')
         if synthesis:
             (folder/'architecture.md').write_text(f'# Synthesis / Synthese ({len(included)}/{len(synthesis_groups)} slices)\n\n'+notice+'\n\n'+synthesis[lang]+'\n',encoding='utf-8')
+    checksums={str(p.relative_to(out)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.rglob('*')) if p.is_file()}
+    write_json(out/'checksums.json',dict(algorithm='sha256',files=checksums))
     print(f'Repository intelligence: {len(rows)} entries; {ai.calls} AI calls; processing gate={complete}')
     if os.getenv('AUDIT_REQUIRE_COMPLETE','false').lower()=='true' and not complete:
         return 2
