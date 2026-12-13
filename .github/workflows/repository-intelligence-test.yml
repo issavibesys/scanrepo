@@ -4,13 +4,17 @@ on:
     paths:
       - '.github/actions/repository-intelligence/**'
       - '.github/workflows/repository-intelligence*.yml'
-      - 'tests/test_repository_intelligence.py'
+      - 'tests/**'
+      - 'scanrepo/**'
+      - 'pyproject.toml'
   push:
     branches: [main]
     paths:
       - '.github/actions/repository-intelligence/**'
       - '.github/workflows/repository-intelligence*.yml'
-      - 'tests/test_repository_intelligence.py'
+      - 'tests/**'
+      - 'scanrepo/**'
+      - 'pyproject.toml'
 permissions:
   contents: read
 jobs:
@@ -23,6 +27,8 @@ jobs:
           persist-credentials: false
       - name: Unit tests (no credentials or live API)
         run: python3 -m unittest discover -s tests -p test_repository_intelligence.py -v
+      - name: Existing scanner regression suite
+        run: python3 -m unittest discover -s tests -t . -v
       - name: Static audit smoke test
         id: audit
         uses: ./.github/actions/repository-intelligence
