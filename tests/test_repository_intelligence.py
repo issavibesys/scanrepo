@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('audit',ROOT/'.github/actions/repository-intelligence/audit.py')
 sys.path.insert(0,str(ROOT/'.github/actions/repository-intelligence'))
 audit=importlib.util.module_from_spec(spec); spec.loader.exec_module(audit)
+import verify_report
 sys.path.pop()
 
 class RepositoryIntelligenceTests(unittest.TestCase):
@@ -75,7 +76,8 @@ class RepositoryIntelligenceTests(unittest.TestCase):
                 (repo/'app.py').write_text('def run():\n    return 1\n'); (repo/'.env').write_text('NOT_SENT=yes'); (repo/'blob.bin').write_bytes(b'\x00\xff'); (repo/'link').symlink_to('app.py')
                 subprocess.run(['git','add','.'],check=True); subprocess.run(['git','commit','-qm','fixture'],check=True)
                 with patch.dict(os.environ,{'RUNNER_TEMP':d,'AUDIT_OUTPUT':'static','AUDIT_MODE':'static','AUDIT_REQUIRE_COMPLETE':'false','AUDIT_MAX_CALLS':'40'}): self.assertEqual(audit.main(),0)
-                checks=json.loads((root/'static/checksums.json').read_text()); self.assertIn('python-graph.json',checks['files']); self.assertIn('dependencies.json',checks['files']); self.assertTrue((root/'static/python-graph.json').exists())
+                checks=json.loads((root/'static/checksums.json').read_text()); self.assertIn('python-graph.json',checks['files']); self.assertIn('dependencies.json',checks['files']); self.assertTrue((root/'static/python-graph.json').exists()); verify_report.verify(root/'static');
+                with self.assertRaises(ValueError): verify_report.verify(root/'static','0'*40)
                 rows=json.loads((root/'static/inventory.json').read_text()); states={x['path']:x['status'] for x in rows}
                 self.assertEqual(states,{'app.py':'static_only','.env':'excluded_by_policy','blob.bin':'binary_or_unreadable','link':'non_regular_or_submodule'})
                 sent=[]
@@ -86,6 +88,9 @@ class RepositoryIntelligenceTests(unittest.TestCase):
                     return result
                 with patch.dict(os.environ,{'RUNNER_TEMP':d,'AUDIT_OUTPUT':'ai','AUDIT_MODE':'ai','AUDIT_MODEL':'test','AUDIT_API_URL':'https://example.invalid/v1','AUDIT_API_KEY':'fake','AUDIT_REQUIRE_COMPLETE':'true','AUDIT_MAX_CALLS':'2'}),patch.object(audit.AI,'request',mock_request): self.assertEqual(audit.main(),2)
                 manifest=json.loads((root/'ai/manifest.json').read_text()); self.assertEqual(manifest['ai_calls'],2); self.assertFalse(manifest['processing_gate_passed']); self.assertFalse(manifest['runtime_verified']); self.assertEqual([x.get('path') for x in sent],['app.py',None]); self.assertTrue((root/'ai/nl/architecture.md').exists())
+                verify_report.verify(root/'ai')
+                (root/'ai/nl/architecture.md').write_text('tampered')
+                with self.assertRaises(ValueError): verify_report.verify(root/'ai')
             finally: os.chdir(old)
 
 if __name__=='__main__': unittest.main()
