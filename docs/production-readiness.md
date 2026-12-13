@@ -27,6 +27,19 @@ No privileged pull_request_target workflow. No automatic changes, deployments or
 
 G01–G05 are release blockers. G06–G08 are additionally required before claiming the full product scope. No gate may be closed solely because code was committed. Record test evidence and residual risk in its issue. Absence of test evidence is UNKNOWN, not PASS.
 
+## Snapshot and REA follow-up (#10)
+
+- [ADR 0001](adr/0001-snapshot-evidence.md) proposes one snapshot and separates
+  producer assertions, source binding and independent corroboration. The first
+  standalone source-binding API checks exact commit, blob digest and line range.
+  CLI/MCP, legacy evidence ingestion and Action integration remain open (#2).
+- [REA static fixture](rea-static-fixture.md) records the first pinned CLI
+  contract measurement on an authored import fixture, not JavaScript
+  framework coverage or a production adapter (#3).
+- Development baseline `cc686c2` passed [post-merge development CI](https://github.com/issavibesys/scanrepo/actions/runs/49173544267).
+  There is no certified release or signed reproducible release artifact.
+  **No production gate is closed.**
+
 ## Hardening implemented in PR #1
 
 - Separate original scanrepo and read-only Git snapshot analysis; integration remains open (#2).
