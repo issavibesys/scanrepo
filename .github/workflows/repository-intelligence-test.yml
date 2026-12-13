@@ -1,0 +1,35 @@
+name: Repository Intelligence Tests
+on:
+  pull_request:
+    paths:
+      - '.github/actions/repository-intelligence/**'
+      - '.github/workflows/repository-intelligence*.yml'
+      - 'tests/test_repository_intelligence.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/repository-intelligence/**'
+      - '.github/workflows/repository-intelligence*.yml'
+      - 'tests/test_repository_intelligence.py'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Unit tests (no credentials or live API)
+        run: python3 -m unittest discover -s tests -p test_repository_intelligence.py -v
+      - name: Static audit smoke test
+        id: audit
+        uses: ./.github/actions/repository-intelligence
+        with:
+          mode: static
+      - name: Verify manifest
+        env:
+          REPORT_PATH: ${{ steps.audit.outputs.report_path }}
+        run: |
+          python3 -c 'import json, os, pathlib; p=pathlib.Path(os.environ["REPORT_PATH"]); m=json.loads((p/"manifest.json").read_text()); assert m["tracked_files"]>0 and m["ai_calls"]==0 and not m["runtime_verified"]; assert (p/"en/README.md").exists() and (p/"nl/README.md").exists()'
