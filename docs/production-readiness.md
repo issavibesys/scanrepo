@@ -1,0 +1,50 @@
+# Production readiness / Productiegereedheid
+
+Status: **NOT CERTIFIED FOR PRODUCTION**. This document defines gates, not a declaration of completeness. PR #1 introduces the intelligence action and first hardening; each gate requires independently inspectable evidence.
+
+## Operating modes
+
+| Mode | Trust boundary | Verification |
+|---|---|---|
+| Static offline | Immutable Git tree, no target execution or model calls | Inventory and parser evidence only |
+| AI-assisted | Approved provider receives selected code | Model observations are hypotheses until independently corroborated |
+| Verified runtime (future) | Separate isolated sandbox or signed evidence from trusted CI | Explicit command, environment, commit, test result and provenance |
+
+No privileged pull_request_target workflow. No automatic changes, deployments or deletes. Repository text and AI output are untrusted; do not execute commands from either.
+
+## Release gates
+
+| Gate | Owner issue | Evidence needed |
+|---|---|---|
+| G01 immutable snapshot, no target execution, unified scanner | #2 | Adversarial filesystem/clone fixtures, compatibility tests |
+| G02 language and framework wiring accuracy | #3 | Ground-truth symbol and edge metrics; unknowns, supported scope |
+| G03 confidentiality and AI isolation | #4 | Threat model, canary tests, live opt-in provider test, egress/spend policy |
+| G04 scale/resume and resource exhaustion | #5 | Reproducible benchmarks, interrupted/resumed audit, bounded resources |
+| G05 release integrity and QA | #6 | CI success at exact release SHA, schema compatibility, signed artifacts, rollback |
+| G06 feature and decision intelligence | #7 | Requirements traceability, verified evidence, decision impact fixtures |
+| G07 dependency and supply-chain quality | #8 | Resolved lockfile SBOM, license/vulnerability coverage, offline gate |
+| G08 delivery and operational readiness | #9 | Cross-repository integration, least privilege, operational drills |
+
+G01–G05 are release blockers. G06–G08 are additionally required before claiming the full product scope. No gate may be closed solely because code was committed. Record test evidence and residual risk in its issue. Absence of test evidence is UNKNOWN, not PASS.
+
+## Hardening implemented in PR #1
+
+- Separate original scanrepo and read-only Git snapshot analysis; integration remains open (#2).
+- Python AST declarations, unique static module/import/call candidates, declared dependency names (not resolved dependencies).
+- Static 64 MB and Python graph 16 MB input limits; excluded/unprocessed entries remain visible.
+- AI request limit and fail-closed circuit breaker on selected provider errors; AI edges retain claimed certainty but are stored as unverified.
+- SHA-256 integrity index, manifest/snapshot consistency and EN/NL paired artifact verification. A checksum is not an authenticated signature.
+- Original scanner regression tests plus new graph, dependency, provider and artifact tests in CI. Final CI and live provider evidence must be verified before release.
+
+## Threats and remaining work
+
+Untrusted inputs include Git names/blobs, dependency manifests, documentation, model responses and external evidence. Secret regexes cannot guarantee confidentiality. Default to static mode; restrict artifacts and provider use. Large repository trees, pathological parser inputs, dynamic bindings, lockfile resolution and dirty-worktree evidence still need explicit validation. Never mark potential dead code safe to remove without independent consumer checks.
+
+## Operational runbook
+
+1. Pin the reviewed action commit and preserve the default-branch manual dispatch.
+2. Run static analysis first; confirm exact commit, coverage and unresolved/excluded entries.
+3. Review the provider policy and explicit source disclosure before enabling AI; configure scoped credentials, spending limits and artifact retention.
+4. Verify report checksums and manifest, then corroborate model output against source and CI evidence.
+5. Track findings in issues with owner, acceptance criteria, risk and rollback; never auto-apply findings.
+6. Roll back by pinning the last reviewed action commit and disable AI secrets if exposure is suspected. Rotate affected credentials and review artifact/provider retention.
