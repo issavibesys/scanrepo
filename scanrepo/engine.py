@@ -79,7 +79,8 @@ def scan(target: str, options: Optional[ScanOptions] = None,
         if options.rules_file and Path(options.rules_file).expanduser().resolve().is_relative_to(root):
             raise TargetError("snapshot custom rules must be supplied outside the scanned checkout")
         try:
-            snapshot = GitSnapshot.from_checkout_root(root, options.snapshot_commit)
+            snapshot = GitSnapshot.from_checkout_root(root, options.snapshot_commit,
+                                                      deadline=time.monotonic() + options.timeout_s)
         except GitSnapshotError as exc:
             raise TargetError(str(exc)) from exc
         origin = None

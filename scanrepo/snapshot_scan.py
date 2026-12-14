@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from .fsutil import RepoFile, SKIP_DIRS, WalkResult, classify_context
-from .git_snapshot import GitSnapshot, GitSnapshotError
+from .git_snapshot import GitSnapshot, GitSnapshotDeadline, GitSnapshotError
 
 
 MAX_TOTAL_BYTES = 64_000_000
@@ -73,6 +73,11 @@ class SnapshotSources:
                 continue
             try:
                 data = snapshot.read_blob(entry, max_bytes=min(max_file_bytes, MAX_TOTAL_BYTES - self.bytes_read))
+            except GitSnapshotDeadline:
+                self.walk.truncated = True
+                self.traversal_complete = False
+                self.skipped["deadline"] += 1
+                break
             except GitSnapshotError:
                 self.skipped["unavailable_blob"] += 1
                 continue
