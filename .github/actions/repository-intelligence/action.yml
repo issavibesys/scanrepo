@@ -37,11 +37,11 @@ runs:
         AUDIT_REQUIRE_COMPLETE: ${{ inputs.require_complete }}
       run: |
         set +e
-        python3 "$GITHUB_ACTION_PATH/audit.py"
+        python3 -I "$GITHUB_ACTION_PATH/audit.py"
         audit_code=$?
         set -e
         if [[ "$AUDIT_OUTPUT" =~ ^[A-Za-z0-9_-]+$ ]] && [[ -f "$RUNNER_TEMP/$AUDIT_OUTPUT/checksums.json" ]]; then
-          python3 "$GITHUB_ACTION_PATH/verify_report.py" "$RUNNER_TEMP/$AUDIT_OUTPUT" --commit "$(git rev-parse HEAD)"
+          python3 -I "$GITHUB_ACTION_PATH/verify_report.py" "$RUNNER_TEMP/$AUDIT_OUTPUT" --commit "$(git rev-parse HEAD)"
         elif [[ "$audit_code" == 0 ]]; then
           echo "Audit did not produce an integrity index" >&2
           exit 2

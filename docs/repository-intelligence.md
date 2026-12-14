@@ -34,6 +34,8 @@ Explicitly select ai only if source-code disclosure to the configured provider i
 
 - manifest.json: snapshot commit, coverage, request usage, processing gate and verification flags.
 - inventory.json: tracked files, exclusions and processing status.
+  For accepted source rows in `inventory.json`, `blob_sha256` hashes the bytes read from
+  the reported Git object. Excluded and unreadable rows have no source digest.
 - symbols.json: Python AST declarations and other-language heuristic candidates.
 - edges.json: imports, call candidates and model-inferred wiring.
 - slices.json: slice results, failures, unresolved references.

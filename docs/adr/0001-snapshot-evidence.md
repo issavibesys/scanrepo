@@ -47,6 +47,18 @@ working-tree engine, legacy v1 remains unchanged, and the Action does not
 ingest advisory v2. Normalized reporting never upgrades a schema v1 record
 to bound or verified.
 
+## Shared Git object reader
+
+The Action inventory and advisory citation binding now use
+`scanrepo/git_snapshot.py` for exact commit selection, regular tracked object
+metadata and bounded individual blob reads. The Action adds a digest of the
+source bytes it actually accepted to the corresponding inventory row. An
+authored dirty-worktree fixture confirms that its digest and the CLI advisory
+citation check refer to the committed file; an untracked file is not included.
+This is source parity, not parity of both complete scans. The legacy scanner
+still derives its static claims and findings from its working tree. Git tree
+enumeration and whole-run budgets remain separate work.
+
 ## REA adapter direction
 
 REA is optional and complementary. Compare its published static JavaScript
