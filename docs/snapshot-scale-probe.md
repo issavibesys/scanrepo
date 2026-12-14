@@ -22,3 +22,10 @@ These measurements are a synthetic baseline, not a latency or memory SLA,
 proof of interruption and resume, or broader language/framework coverage.
 The probe limits its own waiting time, not the process budget of a deployed
 scanner. Run under comparable conditions before comparing elapsed times.
+
+The offline CLI and MCP source collector now reuses a verified blob's bytes
+and content digest when multiple accepted paths refer to it in the same scan.
+Each path still counts toward the file and logical byte limits and remains in
+the selection digest and downstream checks. Tests count one actual object
+read for three identical paths, compare the CLI digest, and check that limits
+still apply. No cache survives a scan; this is not checkpoint or resume support.
