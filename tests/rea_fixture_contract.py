@@ -14,10 +14,28 @@ FIXTURE = Path(__file__).parent / "fixtures" / "rea-static"
 MAX_BYTES = 512 * 1024
 
 
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key in REA fixture output")
+        result[key] = value
+    return result
+
+
+def _graph_ids(items, field):
+    ids = {item[field] for item in items}
+    if len(ids) != len(items):
+        raise ValueError("duplicate graph identifier")
+    return ids
+
+
 def assert_contract(data):
     expected = json.loads((FIXTURE / "expected.json").read_text(encoding="utf-8"))
     if (data["operation"] != "analyze_javascript_application"
             or data["predicate_type"] != "rea.javascript-application-analysis"
+            or data["authority"] != "shipped-artifact"
+            or data["confidence"] != "derived"
             or data["provider"]["id"] != "rea-javascript-application"):
         raise ValueError("unexpected REA CLI envelope")
     graph = data["normalized_result"]["graph"]
@@ -27,7 +45,11 @@ def assert_contract(data):
     if coverage != expected["coverage"]:
         raise ValueError("fixture graph coverage changed")
     expected_source_sha = hashlib.sha256((FIXTURE / "index.js").read_bytes()).hexdigest()
-    nodes = {node["node_id"] for node in graph["nodes"]}
+    nodes = _graph_ids(graph["nodes"], "node_id")
+    _graph_ids(graph["edges"], "edge_id")
+    roots = graph["root_node_ids"]
+    if not roots or len(roots) != len(set(roots)) or not set(roots) <= nodes:
+        raise ValueError("invalid graph roots")
     syntax_imports = []
     for edge in graph["edges"]:
         props = edge["properties"]
@@ -56,7 +78,7 @@ def main(path):
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("fixture output exceeds test bound")
-    count = assert_contract(json.loads(raw))
+    count = assert_contract(json.loads(raw, object_pairs_hook=_unique_pairs))
     print(f"REA static fixture contract verified: {count} syntax imports (1 unresolved)")
 
 
