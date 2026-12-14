@@ -39,7 +39,9 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
   fixture passed source digest parity with no model requests. The opt-in
   offline CLI/MCP profile now analyzes committed blobs, and both Actions can
   select the same commit explicitly. The default CLI/MCP remains legacy.
-  Git tree metadata and individual Git reads have explicit bounds.
+  Git tree metadata and individual Git reads have explicit bounds. Selected
+  blobs are checked against the tree object ID using Git's SHA-1 or SHA-256
+  format before analysis. This verifies consistency, not origin or authenticity.
   Parser/report parity beyond source selection, complete runner bounds and
   the broader adversarial fixture matrix are still open (#2). Incomplete
   snapshot coverage is reported as provisional and cannot pass CI via CLI exit 0.

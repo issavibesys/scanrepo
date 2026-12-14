@@ -5,9 +5,12 @@ _ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME":
         "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
 
 
-def git_init(root):
+def git_init(root, *, object_format=None):
     """Turn a directory into a one-commit git repository. Returns the full commit id."""
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=_ENV)
+    args = ["git", "init", "-q"]
+    if object_format is not None:
+        args.append(f"--object-format={object_format}")
+    subprocess.run(args, cwd=root, check=True, env=_ENV)
     subprocess.run(["git", "add", "-A"], cwd=root, check=True, env=_ENV)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, check=True, env=_ENV)
     return head_of(root)
