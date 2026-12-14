@@ -96,6 +96,10 @@ def scan(target: str, options: Optional[ScanOptions] = None,
             if name in options.skip:
                 results.append(StepResult(name, title, "skipped", notes=["Skipped by request"]))
                 continue
+            if snapshot is not None and ctx.expired():
+                results.append(StepResult(name, title, "partial",
+                                          not_checked=["Snapshot time budget expired before this step"]))
+                continue
             if progress:
                 progress(title)
             started = time.monotonic()
@@ -104,6 +108,9 @@ def scan(target: str, options: Optional[ScanOptions] = None,
             except Exception as exc:  # one failing step must not hide the others
                 res = StepResult(name, status="error", notes=[f"Step crashed: {type(exc).__name__}: {exc}"],
                                  not_checked=[f"Step '{name}' did not complete, so its checks are missing from this report"])
+            if snapshot is not None and ctx.expired() and res.status == "ok":
+                res.status = "partial"
+                res.not_checked.append("Snapshot time budget expired while this step was running")
             res.title = title
             _assign_classes(res)
             res.duration_s = time.monotonic() - started
@@ -124,12 +131,28 @@ def scan(target: str, options: Optional[ScanOptions] = None,
             if source.skipped:
                 not_checked.append("Snapshot entries not analyzed: " +
                                    ", ".join(f"{key}={value}" for key, value in sorted(source.skipped.items())))
+            coverage_gaps = [{"kind": "source", "reason": key, "count": value}
+                             for key, value in sorted(source.skipped.items())
+                             if value and key not in {"excluded_directory", "nonregular_or_submodule"}]
+            for step in results:
+                if step.status in ("error", "skipped", "partial"):
+                    coverage_gaps.append({"kind": "step", "reason": step.status, "step": step.name})
+                evidence = step.data.get("evidence") or {}
+                advisory = evidence.get("schema_2_advisory") or {}
+                if evidence.get("snapshot_evidence_input") == "not_checked" or advisory.get("not_checked"):
+                    coverage_gaps.append({"kind": "evidence", "reason": "not_checked"})
+            if rules.errors:
+                coverage_gaps.append({"kind": "rules", "reason": "invalid_configuration"})
+            if coverage_gaps:
+                not_checked.append("Snapshot coverage is incomplete. Risk and claim results apply only to the checked subset.")
             metadata["snapshot"] = {
                 "mode": "local_git_offline", "commit": snapshot.commit,
                 "selected_files": len(source.content), "selected_bytes": source.bytes_read,
                 "selection_sha256": source.selection_sha256.hexdigest(),
                 "entry_traversal_complete": source.traversal_complete,
                 "skipped": dict(source.skipped),
+                "coverage_status": "incomplete" if coverage_gaps else "within_configured_static_scope",
+                "coverage_gaps": coverage_gaps,
             }
         if rules.errors:
             not_checked.extend(f"Rule problem: {e}" for e in rules.errors)
