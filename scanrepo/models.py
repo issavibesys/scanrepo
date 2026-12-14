@@ -106,6 +106,10 @@ class Report:
     risk_level: str
     stats: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def incomplete_snapshot(self) -> bool:
+        return (self.stats.get("snapshot") or {}).get("coverage_status") == "incomplete"
+
     def exceeds(self, threshold: str, min_confidence: float) -> bool:
         """True when a production finding at or above `threshold` meets the confidence bar."""
         if threshold == "none":
@@ -124,7 +128,8 @@ class Report:
             "target": self.target,
             "commit": self.commit,
             "scanned_at": self.scanned_at,
-            "risk": {"score": self.risk_score, "level": self.risk_level},
+            "risk": {"score": self.risk_score, "level": self.risk_level,
+                     **({"scope": "checked_subset", "provisional": True} if self.incomplete_snapshot else {})},
             "stats": self.stats,
             "steps": [s.to_dict() for s in self.steps],
             "findings": [f.to_dict() for f in self.findings],

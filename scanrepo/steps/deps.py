@@ -439,7 +439,8 @@ def run(ctx: ScanContext) -> StepResult:
                 res.notes.append(f"npm audit could not complete: {err}")
                 why = err or why
     if scanner is None:
-        res.status = "partial"
+        if ctx.snapshot is None:
+            res.status = "partial"
         res.not_checked.append(f"Known-vulnerability lookup was skipped: {why}. Dependencies were only checked for supply-chain red flags")
     else:
         res.notes.append(f"Known vulnerabilities were looked up with {scanner}")
