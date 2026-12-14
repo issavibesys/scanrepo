@@ -59,7 +59,8 @@ The opt-in offline profile runs the legacy checks on the shared Git sources
 without checkout or materialization; see [snapshot mode](../snapshot-mode.md).
 The default legacy scan still reads the working tree. A shared commit and
 selected source digests do not imply identical parser findings or coverage.
-Git tree enumeration and whole-run bounds remain separate work.
+Git tree metadata now has byte and entry limits, but whole-run Python work,
+evidence intake and overall runner bounds remain separate work.
 
 ## REA adapter direction
 

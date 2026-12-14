@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,7 +16,7 @@ ACTION_DIR = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path[:0] = [str(ACTION_DIR), str(ACTION_DIR.parents[2])]
 from graph import python_graph, declared_dependencies
-from scanrepo.git_snapshot import GitSnapshot, GitSnapshotError
+from scanrepo.git_snapshot import GitSnapshot, GitSnapshotDeadline, GitSnapshotError
 
 PROMPT = Path(__file__).with_name('PROMPT.md').read_text(encoding='utf-8')
 DENY = ('*.pem','*.key','*.p12','*.pfx','*.jks','*.keystore','*.sqlite*','*.db','*.lock','*lock.json','*lock.yaml','*.min.js','*.map','*.zip','*.tar*','*.png','*.jpg','*.pdf','*.woff*','*.exe','*.dll','*.so','*.der','*.crt','*.cer','*credentials*','*secrets*','*secret*','*.env*','*.npmrc','*.pypirc','*.netrc','*.gitmodules','*id_rsa*','*id_ed25519*')
@@ -194,7 +195,9 @@ def main():
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f: f.write(f'report_path={out}\n')
     selected=os.environ.get('AUDIT_SNAPSHOT_COMMIT','')
-    snapshot=(GitSnapshot.from_checkout_root(Path.cwd(),selected) if selected else GitSnapshot.at_head(Path.cwd()))
+    deadline=time.monotonic()+300 if mode=='static' else None
+    snapshot=(GitSnapshot.from_checkout_root(Path.cwd(),selected,deadline=deadline) if selected
+              else GitSnapshot.at_head(Path.cwd(),deadline=deadline))
     commit=snapshot.commit
     rows=[]; all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
     graph_sources={}; graph_bytes=0; graph_skipped=[]; dependencies=[]
@@ -210,6 +213,8 @@ def main():
             raw=snapshot.read_blob(entry,max_bytes=FILE_BYTE_LIMIT)
             source=raw.decode('utf-8')
             if '\x00' in source: raise UnicodeError()
+        except GitSnapshotDeadline:
+            raise
         except (UnicodeError,GitSnapshotError):
             row['status']='binary_or_unreadable'; continue
         if SENSITIVE.search(source):

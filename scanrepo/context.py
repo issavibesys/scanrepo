@@ -38,7 +38,8 @@ class ScanContext:
         self.options = options
         self.rules = rules
         self.origin_url = origin_url
-        self.deadline = time.monotonic() + options.timeout_s
+        self.deadline = (snapshot.deadline if snapshot and snapshot.deadline is not None
+                         else time.monotonic() + options.timeout_s)
         self.snapshot = snapshot
         self.snapshot_sources = (SnapshotSources(snapshot, max_files=options.max_files,
                                                  max_file_bytes=options.max_file_kb * 1024,
