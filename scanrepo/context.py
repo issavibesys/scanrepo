@@ -10,6 +10,8 @@ from typing import Any, Callable, Optional
 
 from . import fsutil
 from .rules import Rules
+from .git_snapshot import GitSnapshot
+from .snapshot_scan import SnapshotSources
 
 
 @dataclass
@@ -23,21 +25,27 @@ class ScanOptions:
     timeout_s: int = 600
     external_timeout_s: int = 300
     evidence_dir: Optional[str] = None  # directory of external evidence records, outside the repository
+    snapshot_commit: Optional[str] = None
 
 
 class ScanContext:
     """Everything a step needs. Shared computations are memoised so step order stays 1..6."""
 
     def __init__(self, root: Path, target: str, options: ScanOptions, rules: Rules,
-                 origin_url: Optional[str] = None) -> None:
+                 origin_url: Optional[str] = None, snapshot: Optional[GitSnapshot] = None) -> None:
         self.root = root
         self.target = target
         self.options = options
         self.rules = rules
         self.origin_url = origin_url
-        self.walk = fsutil.walk_repo(root, options.max_files, options.max_file_kb * 1024)
-        self.files = self.walk.files
         self.deadline = time.monotonic() + options.timeout_s
+        self.snapshot = snapshot
+        self.snapshot_sources = (SnapshotSources(snapshot, max_files=options.max_files,
+                                                 max_file_bytes=options.max_file_kb * 1024,
+                                                 deadline=self.deadline) if snapshot else None)
+        self.walk = (self.snapshot_sources.walk if self.snapshot_sources is not None
+                     else fsutil.walk_repo(root, options.max_files, options.max_file_kb * 1024))
+        self.files = self.walk.files
         self._memo: dict[str, Any] = {}
         self._text: dict[str, Optional[str]] = {}
 
@@ -47,10 +55,19 @@ class ScanContext:
     def read(self, rf: fsutil.RepoFile, cache: bool = False) -> Optional[str]:
         if cache and rf.rel in self._text:
             return self._text[rf.rel]
-        text = fsutil.read_text(rf.path, self.options.max_file_kb * 1024)
+        if self.snapshot_sources is not None:
+            data = self.snapshot_sources.content[rf.rel]
+            text = None if b"\0" in data[:8192] else data.decode("utf-8", errors="replace")
+        else:
+            text = fsutil.read_text(rf.path, self.options.max_file_kb * 1024)
         if cache and len(self._text) < 400:
             self._text[rf.rel] = text
         return text
+
+    def binary_label(self, rf: fsutil.RepoFile) -> Optional[str]:
+        if self.snapshot_sources is not None:
+            return fsutil.sniff_binary_bytes(self.snapshot_sources.content[rf.rel][:1024], rf.ext)
+        return fsutil.sniff_binary(rf.path, rf.ext)
 
     def memo(self, key: str, fn: Callable[[], Any]) -> Any:
         if key not in self._memo:

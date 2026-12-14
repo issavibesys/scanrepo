@@ -29,8 +29,11 @@ def to_markdown(report: Report, min_confidence: float = 0.0, limit: int = 200) -
     add("# scanrepo report")
     add("")
     add(f"- **Target:** `{sanitize(report.target, 200)}`")
-    if report.commit:
-        add(f"- **Commit:** `{report.commit[:12]}`")
+    snapshot = report.stats.get("snapshot")
+    if snapshot:
+        add(f"- **Commit:** `{report.commit}` (local Git snapshot, offline)")
+    elif report.commit:
+        add(f"- **Commit:** `{report.commit[:12]}` (Git metadata, not a source binding)")
     add(f"- **Scanned:** {report.scanned_at} (scanrepo {report.tool_version})")
     add(f"- **Risk score:** {report.risk_score}/100 ({report.risk_level})")
     sev = report.stats.get("findings_by_severity", {})
@@ -138,6 +141,8 @@ def to_sarif(report: Report, min_confidence: float = 0.0) -> str:
         "runs": [{"tool": {"driver": {"name": "scanrepo", "version": report.tool_version, "rules": list(rules.values())}},
                   "results": results}],
     }
+    if report.stats.get("snapshot"):
+        doc["runs"][0]["properties"] = {"scanrepoSnapshot": report.stats["snapshot"]}
     return json.dumps(doc, indent=2)
 
 

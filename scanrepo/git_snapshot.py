@@ -62,6 +62,13 @@ class GitSnapshot:
         self.root, self.commit = root, commit
 
     @classmethod
+    def from_checkout_root(cls, root: Path, commit: str) -> GitSnapshot:
+        output = _git(root, "rev-parse", "--show-toplevel")
+        if Path(os.fsdecode(output.rstrip(b"\n"))).resolve() != root.resolve():
+            raise GitSnapshotError("snapshot target must be the local Git checkout root")
+        return cls(root, commit)
+
+    @classmethod
     def at_head(cls, root: Path) -> GitSnapshot:
         commit = _git(root, "rev-parse", "--verify", "HEAD").strip().decode("ascii", "replace")
         return cls(root, commit)

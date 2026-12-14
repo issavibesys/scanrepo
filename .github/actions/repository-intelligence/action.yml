@@ -10,6 +10,9 @@ inputs:
   max_calls:
     description: Maximum AI requests per run including synthesis
     default: '40'
+  snapshot_commit:
+    description: Exact full commit already available in the local checkout (default HEAD)
+    default: ''
   exclude:
     description: Additional comma-separated glob patterns (repository-relative)
     default: ''
@@ -32,6 +35,7 @@ runs:
         AUDIT_MODE: ${{ inputs.mode }}
         AUDIT_MODEL: ${{ inputs.model }}
         AUDIT_MAX_CALLS: ${{ inputs.max_calls }}
+        AUDIT_SNAPSHOT_COMMIT: ${{ inputs.snapshot_commit }}
         AUDIT_EXCLUDE: ${{ inputs.exclude }}
         AUDIT_OUTPUT: ${{ inputs.output }}
         AUDIT_REQUIRE_COMPLETE: ${{ inputs.require_complete }}
@@ -41,7 +45,8 @@ runs:
         audit_code=$?
         set -e
         if [[ "$AUDIT_OUTPUT" =~ ^[A-Za-z0-9_-]+$ ]] && [[ -f "$RUNNER_TEMP/$AUDIT_OUTPUT/checksums.json" ]]; then
-          python3 -I "$GITHUB_ACTION_PATH/verify_report.py" "$RUNNER_TEMP/$AUDIT_OUTPUT" --commit "$(git rev-parse HEAD)"
+          expected_commit="${AUDIT_SNAPSHOT_COMMIT:-$(git rev-parse HEAD)}"
+          python3 -I "$GITHUB_ACTION_PATH/verify_report.py" "$RUNNER_TEMP/$AUDIT_OUTPUT" --commit "$expected_commit"
         elif [[ "$audit_code" == 0 ]]; then
           echo "Audit did not produce an integrity index" >&2
           exit 2

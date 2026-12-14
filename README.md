@@ -7,6 +7,10 @@ known vulnerabilities, hardcoded secrets, risky code patterns, telemetry and ins
 data-driven rules. Every result carries a confidence score and a "could not be checked" section, so a
 clean report does not mean the project is safe.
 
+For an offline scan of a local repository at an exact Git commit, use
+`scan-repo <checkout-root> --snapshot-commit <full-sha>`. See the
+[snapshot profile and Action/MCP usage](docs/snapshot-mode.md).
+
 ## Use it
 
 ```bash

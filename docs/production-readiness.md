@@ -36,8 +36,11 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
   without changing verdicts. The shared immutable scan path and Action
   integration remain open (#2); neither schema authenticates producers.
 - The Action and citation validator now share local Git object reads. A dirty
-  fixture passed source digest parity with no model requests. CLI/MCP claims
-  still use the worktree; this does not meet end-to-end snapshot parity (#2).
+  fixture passed source digest parity with no model requests. The opt-in
+  offline CLI/MCP profile now analyzes committed blobs, and both Actions can
+  select the same commit explicitly. The default CLI/MCP remains legacy.
+  Parser/report parity beyond source selection and complete runner bounds
+  are not established (#2).
 - [REA static fixture](rea-static-fixture.md) records the first pinned CLI
   contract measurement on an authored import fixture, not JavaScript
   framework coverage or a production adapter (#3).

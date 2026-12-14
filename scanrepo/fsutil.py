@@ -167,6 +167,10 @@ def sniff_binary(path: Path, ext: str) -> Optional[str]:
             head = fh.read(1024)
     except OSError:
         return None
+    return sniff_binary_bytes(head, ext)
+
+
+def sniff_binary_bytes(head: bytes, ext: str) -> Optional[str]:
     for magic, label in _MAGIC:
         if head.startswith(magic):
             return label

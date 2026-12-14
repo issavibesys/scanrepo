@@ -338,7 +338,8 @@ def _external(ctx: ScanContext, res: StepResult) -> Optional[dict[str, Any]]:
     if not ctx.options.evidence_dir:
         return None
     commit = collect(ctx)["git"].get("commit")
-    out = ev.apply_evidence(ctx.root, ctx.options.evidence_dir, res.claims, commit, set(VERIFIERS))
+    out = ev.apply_evidence(ctx.root, ctx.options.evidence_dir, res.claims, commit, set(VERIFIERS),
+                            advisory_only=ctx.snapshot is not None)
     res.findings.extend(out.findings)
     res.notes.extend(out.notes)
     res.not_checked.extend(out.not_checked)

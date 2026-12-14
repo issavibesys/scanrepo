@@ -193,7 +193,8 @@ def main():
     out.mkdir(mode=0o700,exist_ok=False)
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f: f.write(f'report_path={out}\n')
-    snapshot=GitSnapshot.at_head(Path.cwd())
+    selected=os.environ.get('AUDIT_SNAPSHOT_COMMIT','')
+    snapshot=(GitSnapshot.from_checkout_root(Path.cwd(),selected) if selected else GitSnapshot.at_head(Path.cwd()))
     commit=snapshot.commit
     rows=[]; all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
     graph_sources={}; graph_bytes=0; graph_skipped=[]; dependencies=[]

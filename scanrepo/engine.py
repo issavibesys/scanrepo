@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
 import math
 import time
 from datetime import datetime, timezone
@@ -10,6 +12,7 @@ from typing import Callable, Optional
 from . import __version__
 from .context import ScanContext, ScanOptions
 from .fsutil import TargetError, resolve_target
+from .git_snapshot import GitSnapshot, GitSnapshotError
 from .models import SEV_RANK, Report, StepResult
 from .rules import load_rules
 from .steps import behavior, claims, deps, inventory, static
@@ -66,10 +69,27 @@ def scan(target: str, options: Optional[ScanOptions] = None,
     unknown = set(options.skip) - set(STEP_NAMES)
     if unknown:
         raise ValueError(f"unknown step(s) to skip: {', '.join(sorted(unknown))}. Valid: {', '.join(STEP_NAMES[:-1])}")
-    rules = load_rules(options.rules_file)
-    root, origin, cleanup = resolve_target(target, options.depth)
+    snapshot = None
+    if options.snapshot_commit is not None:
+        root = Path(target).expanduser().resolve()
+        if not root.is_dir():
+            raise TargetError("snapshot scanning requires an existing local Git checkout; no clone attempted")
+        if min(options.max_files, options.max_file_kb, options.timeout_s) < 1:
+            raise ValueError("snapshot file, byte and time limits must be positive")
+        if options.rules_file and Path(options.rules_file).expanduser().resolve().is_relative_to(root):
+            raise TargetError("snapshot custom rules must be supplied outside the scanned checkout")
+        try:
+            snapshot = GitSnapshot.from_checkout_root(root, options.snapshot_commit)
+        except GitSnapshotError as exc:
+            raise TargetError(str(exc)) from exc
+        origin = None
+        cleanup = lambda: None
+        options = replace(options, use_external=False)
+    else:
+        root, origin, cleanup = resolve_target(target, options.depth)
     try:
-        ctx = ScanContext(root, target, options, rules, origin)
+        rules = load_rules(options.rules_file)
+        ctx = ScanContext(root, target, options, rules, origin, snapshot)
         results: list[StepResult] = []
         for name, title, fn in STEPS:
             if name in options.skip:
@@ -96,6 +116,20 @@ def scan(target: str, options: Optional[ScanOptions] = None,
             if r.status in ("skipped", "error"):
                 not_checked.append(f"Step '{r.name}' was {r.status}: " + "; ".join(r.notes))
             not_checked.extend(r.not_checked)
+        metadata = {}
+        if snapshot is not None and ctx.snapshot_sources is not None:
+            source = ctx.snapshot_sources
+            not_checked.append("Snapshot profile disables external tools, history and mutable remote checks")
+            if source.skipped:
+                not_checked.append("Snapshot entries not analyzed: " +
+                                   ", ".join(f"{key}={value}" for key, value in sorted(source.skipped.items())))
+            metadata["snapshot"] = {
+                "mode": "local_git_offline", "commit": snapshot.commit,
+                "selected_files": len(source.content), "selected_bytes": source.bytes_read,
+                "selection_sha256": source.selection_sha256.hexdigest(),
+                "entry_traversal_complete": source.traversal_complete,
+                "skipped": dict(source.skipped),
+            }
         if rules.errors:
             not_checked.extend(f"Rule problem: {e}" for e in rules.errors)
         seen: set[str] = set()
@@ -106,11 +140,11 @@ def scan(target: str, options: Optional[ScanOptions] = None,
         inv_data = next((r.data for r in results if r.name == "inventory"), {})
         by_sev = {s: sum(1 for f in findings if f.severity == s) for s in ("critical", "high", "medium", "low", "info")}
         return Report(
-            tool_version=__version__, target=target, commit=(git or {}).get("commit"),
+            tool_version=__version__, target=target, commit=snapshot.commit if snapshot is not None else (git or {}).get("commit"),
             scanned_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             steps=results, findings=findings, claims=claim_list, not_checked=not_checked,
             risk_score=score, risk_level=level,
-            stats={"files_scanned": len(ctx.files), "languages": inv_data.get("languages", {}), "findings_by_severity": by_sev,
+            stats={**metadata, "files_scanned": len(ctx.files), "languages": inv_data.get("languages", {}), "findings_by_severity": by_sev,
                    "claims_by_status": {s: sum(1 for c in claim_list if c.status == s)
                                         for s in ("supported", "no_contradiction_found", "unsupported", "contradicted")},
                    "findings_by_class": {c: sum(1 for f in findings if f.evidence_class == c) for c in ("A", "B", "C", "D")}},
