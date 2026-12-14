@@ -129,10 +129,57 @@ def inventory(root, commit):
     }
 
 
+def cyclonedx(report):
+    """Export a conservative inventory, not a resolved dependency graph."""
+    properties = {
+        "scanrepo:scope": report["scope"],
+        "scanrepo:git:commit": report["commit"],
+        "scanrepo:npm:lockfile": report["lockfile"],
+        "scanrepo:npm:lockfile_sha256": report["lockfile_sha256"],
+        "scanrepo:npm:lockfile_version": str(report["lockfile_version"]),
+        "scanrepo:npm:provisional": str(report["provisional"]).lower(),
+        "scanrepo:licenses": report["license_status"],
+        "scanrepo:vulnerabilities": report["vulnerability_status"],
+        "scanrepo:runtime": report["runtime_status"],
+        "scanrepo:dependency_relationships": "not_resolved",
+    }
+    properties.update({f"scanrepo:npm:skip:{reason}": str(count)
+                       for reason, count in report["skipped"].items()})
+    components = []
+    for package in report["packages"]:
+        # Unique per lockfile location, including distinct copies of the same
+        # version. Do not copy the path or its registry URL into the BOM.
+        identity = json.dumps([package["location"], package["name"], package["version"]],
+                              ensure_ascii=True, separators=(",", ":"))
+        ref = "scanrepo:npm:" + hashlib.sha256(identity.encode("ascii")).hexdigest()
+        flags = {"source": package["source"]}
+        flags.update({flag: str(package[flag]).lower()
+                      for flag in ("dev", "optional", "dev_optional")})
+        components.append({
+            "type": "library", "bom-ref": ref, "name": package["name"],
+            "version": package["version"], "properties": [
+                {"name": f"scanrepo:npm:{key}", "value": flags[key]} for key in sorted(flags)
+            ],
+        })
+    return {
+        "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
+        "bomFormat": "CycloneDX", "specVersion": "1.7", "version": 1,
+        "metadata": {
+            "component": {"type": "application", "name": "Root npm project",
+                          "bom-ref": "scanrepo:root"},
+            "properties": [{"name": key, "value": properties[key]} for key in sorted(properties)],
+        },
+        "components": components,
+        "compositions": [{"assemblies": ["scanrepo:root"],
+                          "aggregate": "incomplete" if report["provisional"] else "unknown"}],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path)
     parser.add_argument("commit", help="Full Git commit ID")
+    parser.add_argument("--format", choices=("inventory", "cyclonedx"), default="inventory")
     args = parser.parse_args(argv)
     try:
         report = inventory(args.target, args.commit)
@@ -142,7 +189,7 @@ def main(argv=None):
     except (OSError, GitSnapshotError):
         print("scanrepo.npm_lock_inventory: cannot read the requested Git snapshot", file=sys.stderr)
         return 2
-    print(json.dumps(report, sort_keys=True))
+    print(json.dumps(cyclonedx(report) if args.format == "cyclonedx" else report, sort_keys=True))
     return 2 if report["provisional"] else 0
 
 
