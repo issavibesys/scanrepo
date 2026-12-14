@@ -50,7 +50,9 @@ structured `coverage_gaps`. Missing/unreadable content, processing limits,
 skipped or interrupted steps, invalid rules and unchecked requested
 advisory evidence make coverage incomplete. Intentional offline boundaries
 such as external vulnerability feeds and nonregular or vendored files remain
-visible exclusions, not failures of the static profile.
+visible exclusions, not failures of the static profile. Claim analysis reads
+at most five root README variants; exceeding that limit marks the claims
+step partial and records the omitted count as `root_readmes_skipped`.
 
 An incomplete snapshot keeps the findings collected so far as provisional
 JSON, Markdown and SARIF, but the CLI exits **2** (including with `--fail-on
