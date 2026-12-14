@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any, Optional
 
+MAX_SNAPSHOT_RULES_BYTES = 1024 * 1024
 BUILTIN_RULES = Path(__file__).parent / "data" / "rules.json"
 
 RULE_GROUPS = ("secrets", "code", "behavior", "sensitive_files", "claims")
@@ -71,15 +74,46 @@ class Rules:
         return rule
 
 
-def load_rules(extra_path: Optional[str] = None) -> Rules:
+class _SnapshotRulesInputError(ValueError):
+    pass
+
+
+def _read_snapshot_rules(path: Path) -> str:
+    # Nonblocking and no-follow flags are available on POSIX. Check the
+    # opened object and cap the bytes read, not just its observed size.
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise _SnapshotRulesInputError("snapshot rules must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise _SnapshotRulesInputError("snapshot rules must be a regular file")
+        if info.st_size > MAX_SNAPSHOT_RULES_BYTES:
+            raise _SnapshotRulesInputError("snapshot rules exceed the 1 MiB input limit")
+        data = stream.read(MAX_SNAPSHOT_RULES_BYTES + 1)
+    if len(data) > MAX_SNAPSHOT_RULES_BYTES:
+        raise _SnapshotRulesInputError("snapshot rules exceed the 1 MiB input limit")
+    return data.decode("utf-8")
+
+
+def load_rules(extra_path: Optional[str] = None, *, snapshot: bool = False) -> Rules:
     rules = Rules()
     rules.merge(json.loads(BUILTIN_RULES.read_text(encoding="utf-8")), "built-in rules")
     if extra_path:
         try:
-            data = json.loads(Path(extra_path).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
+            path = Path(extra_path)
+            text = _read_snapshot_rules(path) if snapshot else path.read_text(encoding="utf-8")
+            data = json.loads(text)
+        except (OSError, ValueError, RecursionError) as exc:
+            if snapshot:
+                # Avoid reflecting local paths or input content to report consumers.
+                detail = str(exc) if isinstance(exc, _SnapshotRulesInputError) else "invalid or unreadable configuration"
+                raise ValueError(f"cannot read snapshot rules: {detail}") from exc
             raise ValueError(f"cannot read rules file {extra_path}: {exc}") from exc
         if not isinstance(data, dict):
+            if snapshot:
+                raise ValueError("snapshot rules must contain a JSON object")
             raise ValueError(f"rules file {extra_path} must contain a JSON object")
         rules.merge(data, extra_path)
     return rules

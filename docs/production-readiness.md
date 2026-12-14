@@ -82,6 +82,11 @@ malformed batches, and reports unchecked evidence without emitting raw
 observations. Linux fixtures cover this boundary, not a provider, cross-
 platform isolation or live approval gate. Legacy intake is unchanged.
 
+The offline CLI accepts a custom rules file only outside the checkout and
+caps it at 1 MiB. It rejects nonregular inputs before parsing and returns
+exit 2 without a report. This does not bound the cost of executing an
+operator-supplied regular expression.
+
 Untrusted inputs include Git names/blobs, dependency manifests, documentation, model responses and external evidence. Secret regexes cannot guarantee confidentiality. Default to static mode; restrict artifacts and provider use. Large repository trees, pathological parser inputs, dynamic bindings, lockfile resolution and dirty-worktree evidence still need explicit validation. Never mark potential dead code safe to remove without independent consumer checks.
 
 ## Operational runbook

@@ -89,7 +89,7 @@ def scan(target: str, options: Optional[ScanOptions] = None,
     else:
         root, origin, cleanup = resolve_target(target, options.depth)
     try:
-        rules = load_rules(options.rules_file)
+        rules = load_rules(options.rules_file, snapshot=snapshot is not None)
         ctx = ScanContext(root, target, options, rules, origin, snapshot)
         results: list[StepResult] = []
         for name, title, fn in STEPS:
