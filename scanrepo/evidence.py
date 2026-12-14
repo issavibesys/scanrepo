@@ -23,12 +23,15 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from .advisory_input import AdvisoryInputError, load_snapshot_records
 from .evidence_v2 import SCHEMA_V2, normalize_advisory
 from .fsutil import classify_context
+from .git_snapshot import GitSnapshotDeadline
 from .models import CONTRADICTION_CLASSES, EVIDENCE_CLASSES, SEVERITIES, Claim, Finding
 from .steps.common import sanitize
 
@@ -263,22 +266,35 @@ def load_records(ev_dir: Path) -> tuple[list[tuple[str, int, Any]], list[str]]:
 
 
 def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Optional[str],
-                   categories: set[str], *, advisory_only: bool = False) -> Ingest:
+                   categories: set[str], *, advisory_only: bool = False, deadline: float | None = None) -> Ingest:
     out = Ingest()
     ev_dir = Path(ev_dir_arg).expanduser()
-    if not ev_dir.is_dir():
+    if not advisory_only and not ev_dir.is_dir():
         out.notes.append(f"evidence directory not found: {sanitize(ev_dir_arg, 120)}")
         return out
     try:
         ev_dir.resolve().relative_to(root.resolve())
         out.notes.append("evidence directory is inside the scanned repository and was ignored: "
                          "repository content must not supply its own evidence")
+        if advisory_only:
+            out.summary = {"snapshot_evidence_input": "not_checked", "accepted": 0}
+            out.not_checked.append(out.notes[-1])
         return out
     except ValueError:
         pass
 
-    records, errors = load_records(ev_dir)
-    out.notes.extend(sanitize(e, 200) for e in errors)
+    if advisory_only:
+        try:
+            records = load_snapshot_records(ev_dir, deadline=deadline)
+        except AdvisoryInputError as exc:
+            out.summary = {"snapshot_evidence_input": "not_checked", "accepted": 0}
+            reason = f"Snapshot advisory evidence was not checked: {exc}"
+            out.notes.append(reason)
+            out.not_checked.append(reason)
+            return out
+    else:
+        records, errors = load_records(ev_dir)
+        out.notes.extend(sanitize(e, 200) for e in errors)
     if len(records) > MAX_RECORDS:
         out.notes.append(f"only the first {MAX_RECORDS} of {len(records)} records were read")
         records = records[:MAX_RECORDS]
@@ -289,12 +305,15 @@ def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Opt
     advisory_checked = 0
     for source, n, raw in records:
         if isinstance(raw, dict) and raw.get("schema") == SCHEMA_V2:
-            if advisory_checked >= MAX_ADVISORIES:
+            if (advisory_checked >= MAX_ADVISORIES
+                    or (deadline is not None and time.monotonic() >= deadline)):
                 advisory["not_checked"] += 1
                 continue
             advisory_checked += 1
             try:
-                entry = normalize_advisory(root, commit, raw)
+                entry = normalize_advisory(root, commit, raw, deadline=deadline)
+            except GitSnapshotDeadline:
+                advisory["not_checked"] += 1
             except ValueError as exc:
                 advisory["rejected"] += 1
                 if len(out.notes) < MAX_NOTES:
@@ -319,6 +338,8 @@ def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Opt
 
     out.summary = {"accepted": out.accepted, "rejected": len(out.rejected), "by_class": by_class,
                    "by_producer": by_producer, "commit_checked": bool(commit)}
+    if advisory_only:
+        out.summary["snapshot_evidence_input"] = "bounded_batch_read"
     if any(advisory.values()):
         out.summary["schema_2_advisory"] = advisory
         out.notes.append("schema 2 advisory citations: " +

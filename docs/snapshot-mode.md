@@ -24,6 +24,8 @@ URLs, abbreviated hashes, refs and checkout subdirectories are refused.
 Files tracked as symlinks or submodules are not read as source. Rules and
 advisory evidence must be supplied outside the scanned checkout. Schema 1
 external evidence is not applied in this profile; schema 2 is advisory only.
+See [bounded advisory intake](advisory-evidence-v2.md#offline-snapshot-intake)
+for limits and platform behavior.
 File count, individual size and total source bytes are bounded and
 exclusions reported. Git tree metadata is capped at 16 MiB and 100,000
 entries; if either bound is exceeded the scan stops with an error, not a
@@ -31,7 +33,7 @@ clean or successful truncated inventory. Individual Git commands have a
 time cap and blob output cannot exceed its expected size. Snapshot Git
 reads share the CLI time budget; static bilingual Action reads use a
 five-minute Git budget. These are not hard end-to-end limits on Python
-analysis, report rendering, external evidence intake or total process
+analysis, report rendering, filesystem calls or total process
 memory.
 
 The dirty-checkout fixture uses a newer HEAD, a changed worktree, an untracked

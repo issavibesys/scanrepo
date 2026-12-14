@@ -42,7 +42,7 @@ def _matches(pattern: re.Pattern, value: object) -> bool:
 
 
 def normalize_advisory(root: Path, selected_commit: str | None,
-                       raw: object) -> AdvisoryEvidence:
+                       raw: object, *, deadline: float | None = None) -> AdvisoryEvidence:
     """Check a producer-declared advisory record against a caller-selected commit.
 
     A source is optional; when supplied it must bind or the record is rejected.
@@ -81,7 +81,7 @@ def normalize_advisory(root: Path, selected_commit: str | None,
     if locator is not None:
         if type(locator) is not dict or set(locator) != _LOCATOR_FIELDS:
             raise ValueError("invalid source locator fields")
-        source = bind_source(root, selected_commit, SourceBinding(target, **locator))
+        source = bind_source(root, selected_commit, SourceBinding(target, **locator), deadline=deadline)
     return AdvisoryEvidence(name, producer["version"], tool_sha, producer["config_sha256"],
                             raw["class"], raw["type"], target,
                             "snapshot-bound" if source is not None else "producer-reported", source)

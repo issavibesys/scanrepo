@@ -33,3 +33,23 @@ checked; skipped v2 records at that stage increment `not_checked`. The
 upstream v1 evidence file/directory parser retains its existing overall limits
 and validation behavior; this is not comprehensive untrusted-input isolation.
 The bilingual Action does not yet ingest this format.
+
+
+## Offline snapshot intake
+
+With `--snapshot-commit`, evidence comes from a caller-owned local directory
+outside the checkout. The bounded loader requires directory-descriptor and
+no-follow support (verified on Linux; without it evidence is marked unchecked).
+The directory and its parents must be under the caller's control; this is
+not isolation from an adversary who can replace parent directories.
+
+Limits: 128 directory entries, 1 MiB per file, 8 MiB total, 256 records,
+32 JSON nesting levels, and 32 advisory validations within the scan's
+remaining time. JSON and LF-delimited JSONL must be UTF-8. Duplicate keys,
+non-finite numbers, symlinks, nonregular input and oversized or malformed
+batches cause the advisory batch to be `not_checked`, not partly accepted.
+The scan can still describe its own source analysis separately. Observation
+text and evidence filenames are not emitted by this loader. A batch that
+parses is not thereby valid: each record still goes through schema and
+source-binding checks, and schema 1 cannot affect snapshot verdicts.
+The legacy worktree intake remains unchanged.
