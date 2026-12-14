@@ -8,6 +8,21 @@ from pathlib import Path, PurePosixPath
 REQUIRED={'manifest.json','inventory.json','symbols.json','edges.json','slices.json','dependencies.json','python-graph.json','en/README.md','nl/README.md'}
 HEX=re.compile(r'^[a-f0-9]{64}$')
 
+COMMIT_ID=re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
+
+
+def _unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError('Duplicate JSON object key')
+        obj[key] = value
+    return obj
+
+
+def _read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=_unique_object)
+
 def verify(root, expected_commit=None):
     root=Path(root)
     if root.is_symlink() or not root.is_dir():
@@ -15,7 +30,7 @@ def verify(root, expected_commit=None):
     checksum=root/'checksums.json'
     if checksum.is_symlink() or not checksum.is_file() or checksum.stat().st_size>16_000_000:
         raise ValueError('Invalid checksum index')
-    index=json.loads(checksum.read_text(encoding='utf-8'))
+    index=_read_json(checksum)
     if index.get('algorithm')!='sha256' or not isinstance(index.get('files'),dict):
         raise ValueError('Unsupported checksum contract')
     entries=index['files']
@@ -37,20 +52,35 @@ def verify(root, expected_commit=None):
             observed=hashlib.file_digest(stream,'sha256').hexdigest()
         if observed!=digest:
             raise ValueError('Checksum mismatch')
-    manifest=json.loads((root/'manifest.json').read_text(encoding='utf-8'))
-    if manifest.get('schema_version')!=2 or not re.fullmatch(r'[0-9a-f]{40,64}',manifest.get('commit','')):
+    manifest = _read_json(root/'manifest.json')
+    if not isinstance(manifest, dict):
+        raise ValueError('Invalid manifest')
+    commit = manifest.get('commit')
+    version = manifest.get('schema_version')
+    if type(version) is not int or version != 2 or not isinstance(commit, str) or not COMMIT_ID.fullmatch(commit):
         raise ValueError('Invalid manifest version or commit')
-    if expected_commit and manifest['commit']!=expected_commit:
+    if expected_commit is not None and commit != expected_commit:
         raise ValueError('Snapshot does not match expected commit')
     if manifest.get('runtime_verified') is not False or manifest.get('semantic_completeness_verified') is not False:
         raise ValueError('Unsupported verification claim')
-    rows=json.loads((root/'inventory.json').read_text(encoding='utf-8'))
-    if not isinstance(rows,list) or len(rows)!=manifest.get('tracked_files'):
+    rows = _read_json(root/'inventory.json')
+    tracked = manifest.get('tracked_files')
+    if not isinstance(rows, list) or type(tracked) is not int or len(rows) != tracked:
         raise ValueError('Inventory count mismatch')
-    counts={}
+    counts = {}
+    seen = set()
     for row in rows:
-        status=row['status']; counts[status]=counts.get(status,0)+1
-    if counts!=manifest.get('statuses'):
+        if not isinstance(row, dict):
+            raise ValueError('Invalid inventory row')
+        path, status = row.get('path'), row.get('status')
+        if not isinstance(path, str) or not path or path in seen:
+            raise ValueError('Invalid or duplicate inventory path')
+        if not isinstance(status, str) or not status:
+            raise ValueError('Invalid inventory status')
+        seen.add(path)
+        counts[status] = counts.get(status, 0) + 1
+    declared = manifest.get('statuses')
+    if not isinstance(declared, dict) or any(type(n) is not int or n < 1 for n in declared.values()) or counts != declared:
         raise ValueError('Coverage count mismatch')
     if manifest.get('synthesis_generated') and not {'en/architecture.md','nl/architecture.md'}.issubset(entries):
         raise ValueError('Missing bilingual synthesis')

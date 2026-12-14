@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any, Optional
 
+MAX_SNAPSHOT_RULES_BYTES = 1024 * 1024
 BUILTIN_RULES = Path(__file__).parent / "data" / "rules.json"
 
 RULE_GROUPS = ("secrets", "code", "behavior", "sensitive_files", "claims")
@@ -71,15 +74,102 @@ class Rules:
         return rule
 
 
-def load_rules(extra_path: Optional[str] = None) -> Rules:
+class _SnapshotRulesInputError(ValueError):
+    pass
+
+
+def _read_snapshot_rules(path: Path) -> str:
+    # Nonblocking and no-follow flags are available on POSIX. Check the
+    # opened object and cap the bytes read, not just its observed size.
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise _SnapshotRulesInputError("snapshot rules must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise _SnapshotRulesInputError("snapshot rules must be a regular file")
+        if info.st_size > MAX_SNAPSHOT_RULES_BYTES:
+            raise _SnapshotRulesInputError("snapshot rules exceed the 1 MiB input limit")
+        data = stream.read(MAX_SNAPSHOT_RULES_BYTES + 1)
+    if len(data) > MAX_SNAPSHOT_RULES_BYTES:
+        raise _SnapshotRulesInputError("snapshot rules exceed the 1 MiB input limit")
+    return data.decode("utf-8")
+
+
+def _unique_rule_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _SnapshotRulesInputError("duplicate key in snapshot rules")
+        result[key] = value
+    return result
+
+
+def _invalid_constant(_: str) -> None:
+    raise _SnapshotRulesInputError("snapshot rules must use finite JSON numbers")
+
+
+def _validate_snapshot_rule_shape(data: dict[str, Any]) -> None:
+    def strings(values: Any) -> bool:
+        return isinstance(values, list) and all(isinstance(value, str) for value in values)
+
+    for name in LIST_GROUPS:
+        values = data.get(name)
+        if values is not None and not strings(values):
+            raise ValueError("snapshot rule lists must contain strings")
+    packages = data.get("popular_packages")
+    if packages is not None and (
+        not isinstance(packages, dict) or not all(strings(values) for values in packages.values())
+    ):
+        raise ValueError("snapshot popular_packages must map ecosystems to string lists")
+    for group in RULE_GROUPS:
+        values = data.get(group)
+        if values is None:
+            continue
+        if not isinstance(values, list) or not all(isinstance(value, dict) for value in values):
+            raise ValueError("snapshot rule groups must contain rule objects")
+        for rule in values:
+            for name in ("exts", "skip_contexts"):
+                if rule.get(name) is not None and not strings(rule[name]):
+                    raise ValueError("snapshot rule ext and context filters must contain strings")
+            if group == "claims":
+                if not isinstance(rule.get("category"), str) or not rule["category"]:
+                    raise ValueError("snapshot claim rule requires a category")
+            else:
+                if not isinstance(rule.get("severity", "low"), str):
+                    raise ValueError("snapshot rule severity must be a string")
+
+
+def load_rules(extra_path: Optional[str] = None, *, snapshot: bool = False) -> Rules:
     rules = Rules()
     rules.merge(json.loads(BUILTIN_RULES.read_text(encoding="utf-8")), "built-in rules")
     if extra_path:
         try:
-            data = json.loads(Path(extra_path).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
+            path = Path(extra_path)
+            text = _read_snapshot_rules(path) if snapshot else path.read_text(encoding="utf-8")
+            data = (json.loads(text, object_pairs_hook=_unique_rule_keys, parse_constant=_invalid_constant)
+                    if snapshot else json.loads(text))
+        except (OSError, ValueError, RecursionError) as exc:
+            if snapshot:
+                # Avoid reflecting local paths or input content to report consumers.
+                detail = str(exc) if isinstance(exc, _SnapshotRulesInputError) else "invalid or unreadable configuration"
+                raise ValueError(f"cannot read snapshot rules: {detail}") from exc
             raise ValueError(f"cannot read rules file {extra_path}: {exc}") from exc
         if not isinstance(data, dict):
+            if snapshot:
+                raise ValueError("snapshot rules must contain a JSON object")
             raise ValueError(f"rules file {extra_path} must contain a JSON object")
-        rules.merge(data, extra_path)
+        if snapshot:
+            _validate_snapshot_rule_shape(data)
+            # Do not let a partly accepted operator configuration produce a report.
+            prior_errors = len(rules.errors)
+            try:
+                rules.merge(data, "custom snapshot rules")
+            except (TypeError, ValueError, RecursionError, OverflowError) as exc:
+                raise ValueError("invalid custom snapshot rule configuration") from exc
+            if len(rules.errors) != prior_errors:
+                raise ValueError("invalid custom snapshot rule configuration")
+        else:
+            rules.merge(data, extra_path)
     return rules
