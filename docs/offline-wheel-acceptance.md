@@ -9,7 +9,9 @@ the wheel in two independent temporary directories with a fixed
 one wheel in a separate temporary environment and runs the installed CLI
 and MCP stdio scripts outside the source checkout against a two-file
 authored Git repository. The tests require the same commit, source
-selection and stable JSON report.
+selection and stable JSON report. The probe repeats the scan with one
+check explicitly skipped and requires matching provisional reports, CLI
+exit 2, MCP `isError`, and a successful ping on the same connection.
 
 Save the printed tool versions, SHA-256 and size with any tested release
 candidate. This verifies reproducibility within a given toolchain and
