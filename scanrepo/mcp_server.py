@@ -76,7 +76,11 @@ def call_scan(args: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:  # keep the server alive; report the failure
         return _text_result(f"scan failed: {type(exc).__name__}: {exc}", True)
     text = to_json(report) if fmt == "json" else to_markdown(report, min_conf)
-    return _text_result(text)
+    if options.snapshot_commit is not None and fmt == "json" and len(text) > MAX_OUTPUT_CHARS:
+        return _text_result(json.dumps({"error": "report exceeds MCP output limit; run the CLI for the full report",
+                                       "commit": report.commit,
+                                       "coverage_status": report.stats["snapshot"]["coverage_status"]}), True)
+    return _text_result(text, report.incomplete_snapshot)
 
 
 def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:

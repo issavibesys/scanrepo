@@ -97,12 +97,13 @@ class BoundedAdvisoryInputTests(unittest.TestCase):
         self.file.write_text(json.dumps(obj), encoding="utf-8")
         cmd = [sys.executable, "-m", "scanrepo", str(self.root), "--snapshot-commit", self.commit,
                "--evidence", str(self.directory), "-q", "-f", "json"]
-        def run():
-            r = subprocess.run(cmd, capture_output=True, timeout=30, check=True, text=True)
+        def run(expected=0):
+            r = subprocess.run(cmd, capture_output=True, timeout=30, text=True)
+            self.assertEqual(r.returncode, expected)
             self.assertNotIn(obj["observation"], r.stdout + r.stderr)
             return next(step for step in json.loads(r.stdout)["steps"] if step["name"] == "claims")
         self.assertEqual(run()["data"]["evidence"]["schema_2_advisory"]["producer-reported"], 1)
         self.file.write_text('{"schema":2,"schema":1}', encoding="utf-8")
-        rejected = run()
+        rejected = run(expected=2)
         self.assertEqual(rejected["data"]["evidence"]["snapshot_evidence_input"], "not_checked")
         self.assertTrue(any("duplicate keys" in x for x in rejected["not_checked"]))

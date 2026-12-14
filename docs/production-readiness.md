@@ -41,7 +41,8 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
   select the same commit explicitly. The default CLI/MCP remains legacy.
   Git tree metadata and individual Git reads have explicit bounds.
   Parser/report parity beyond source selection, complete runner bounds and
-  the broader adversarial fixture matrix are still open (#2).
+  the broader adversarial fixture matrix are still open (#2). Incomplete
+  snapshot coverage is reported as provisional and cannot pass CI via CLI exit 0.
 - [REA static fixture](rea-static-fixture.md) records the first pinned CLI
   contract measurement on an authored import fixture, not JavaScript
   framework coverage or a production adapter (#3).
