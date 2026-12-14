@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from scanrepo.context import ScanOptions
 from scanrepo.engine import STEPS, scan
+from scanrepo.git_snapshot import GitSnapshot
 from scanrepo.mcp_server import handle
 from scanrepo.report import to_markdown, to_sarif
 from tests.gitutil import git_init
@@ -82,3 +84,47 @@ class SnapshotCoverageTests(unittest.TestCase):
         body = json.loads(capped["content"][0]["text"])
         self.assertIn("MCP output limit", body["error"])
         self.assertEqual(body["commit"], self.commit)
+
+    def test_snapshot_uses_raw_blob_without_running_a_required_worktree_filter(self):
+        # The fixture has no filter driver at commit time. A configured driver
+        # that always fails would make a filtered read fail, not a raw read.
+        (self.root / ".gitattributes").write_text("note.txt filter=fixture\n", encoding="utf-8")
+        self.commit = git_init(self.root)
+        subprocess.run(["git", "config", "--local", "filter.fixture.smudge", "git config --get fixture.nonexistent"],
+                       cwd=self.root, check=True)
+        subprocess.run(["git", "config", "--local", "filter.fixture.required", "true"],
+                       cwd=self.root, check=True)
+        snap = GitSnapshot.from_checkout_root(self.root, self.commit)
+        row = snap.lookup("note.txt", b"note.txt")
+        (self.root / "note.txt").write_text("dirty worktree\n", encoding="utf-8")
+        self.assertEqual(snap.read_blob(row, max_bytes=1024), b"fixture\n")
+        cli = self.cli()
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout)["stats"]["snapshot"]["coverage_status"],
+                         "within_configured_static_scope")
+
+    def test_missing_local_blob_is_not_replaced_by_present_worktree_file(self):
+        snap = GitSnapshot.from_checkout_root(self.root, self.commit)
+        row = snap.lookup("note.txt", b"note.txt")
+        objects = self.root / ".git" / "objects"
+        (objects / row.oid[:2] / row.oid[2:]).unlink()
+        self.assertEqual((self.root / "note.txt").read_bytes(), b"fixture\n")
+        cli = self.cli()
+        self.assertEqual(cli.returncode, 2, cli.stderr)
+        report = json.loads(cli.stdout)
+        self.assertEqual(report["stats"]["snapshot"]["coverage_status"], "incomplete")
+        self.assertIn({"kind": "source", "reason": "unavailable_blob", "count": 1},
+                      report["stats"]["snapshot"]["coverage_gaps"])
+        self.assertTrue(report["risk"]["provisional"])
+        self.assertTrue(self.mcp()["isError"])
+
+    @unittest.skipIf(os.name != "posix", "POSIX-only fixture filename")
+    def test_unsupported_git_path_is_counted_as_a_coverage_gap(self):
+        (self.root / "unsupported:name.py").write_text("# fixture\n", encoding="utf-8")
+        self.commit = git_init(self.root)
+        cli = self.cli()
+        self.assertEqual(cli.returncode, 2, cli.stderr)
+        report = json.loads(cli.stdout)
+        self.assertEqual(report["stats"]["snapshot"]["coverage_status"], "incomplete")
+        self.assertIn({"kind": "source", "reason": "unsupported_path", "count": 1},
+                      report["stats"]["snapshot"]["coverage_gaps"])
