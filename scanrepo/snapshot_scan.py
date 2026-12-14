@@ -34,6 +34,9 @@ class SnapshotSources:
         self.bytes_read = 0
         self.selection_sha256 = hashlib.sha256()
         self.traversal_complete = True
+        # Reuse only verified bytes within this scan. Keep counting every path
+        # against all limits, since downstream checks still inspect every path.
+        verified: dict[tuple[str, int], tuple[bytes, bytes]] = {}
         for entry in snapshot.entries():
             if time.monotonic() >= deadline:
                 self.walk.truncated = True
@@ -71,17 +74,23 @@ class SnapshotSources:
                 self.skipped["total_byte_limit"] += 1
                 self.walk.truncated = True
                 continue
-            try:
-                data = snapshot.read_blob(entry, max_bytes=min(max_file_bytes, MAX_TOTAL_BYTES - self.bytes_read))
-            except GitSnapshotDeadline:
-                self.walk.truncated = True
-                self.traversal_complete = False
-                self.skipped["deadline"] += 1
-                break
-            except GitSnapshotError:
-                self.skipped["unavailable_blob"] += 1
-                continue
+            key = (entry.oid, entry.size)
+            cached = verified.get(key)
+            if cached is None:
+                try:
+                    data = snapshot.read_blob(entry, max_bytes=min(max_file_bytes, MAX_TOTAL_BYTES - self.bytes_read))
+                except GitSnapshotDeadline:
+                    self.walk.truncated = True
+                    self.traversal_complete = False
+                    self.skipped["deadline"] += 1
+                    break
+                except GitSnapshotError:
+                    self.skipped["unavailable_blob"] += 1
+                    continue
+                cached = (data, hashlib.sha256(data).digest())
+                verified[key] = cached
+            data, digest = cached
             self.content[rel] = data
             self.bytes_read += len(data)
-            self.selection_sha256.update(entry.path + b"\0" + hashlib.sha256(data).digest())
+            self.selection_sha256.update(entry.path + b"\0" + digest)
             self.walk.files.append(RepoFile(rel, snapshot.root / rel, len(data), classify_context(rel)))
