@@ -17,3 +17,12 @@ Save the printed tool versions, SHA-256 and size with any tested release
 candidate. This verifies reproducibility within a given toolchain and
 one offline installation. It is not a cross-runner reproducibility
 claim, authenticated provenance, a signed artifact or a package release.
+
+The separate Linux CI job `Offline wheel acceptance` runs this probe on
+pull requests and main updates affecting packaging or scanner inputs. The
+bootstrap step contacts public PyPI only to install the four approved
+build tools listed in `tests/wheel-ci-requirements.txt`, with exact version
+and wheel hashes. The probe then runs without a package index. CI records
+the digest and tool versions in the job log; it does not upload, publish,
+sign, or deploy a package. A passing job covers one runner environment;
+comparing checksums across independent toolchains is separate work.

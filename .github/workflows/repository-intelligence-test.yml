@@ -8,6 +8,8 @@ on:
       - 'tests/**'
       - 'scanrepo/**'
       - 'pyproject.toml'
+      - 'README.md'
+      - 'LICENSE'
   push:
     branches: [main]
     paths:
@@ -17,6 +19,8 @@ on:
       - 'tests/**'
       - 'scanrepo/**'
       - 'pyproject.toml'
+      - 'README.md'
+      - 'LICENSE'
 permissions:
   contents: read
 jobs:
@@ -47,3 +51,24 @@ jobs:
           REPORT_PATH: ${{ steps.audit.outputs.report_path }}
         run: |
           python3 -c 'import json, os, pathlib; p=pathlib.Path(os.environ["REPORT_PATH"]); m=json.loads((p/"manifest.json").read_text()); assert m["tracked_files"]>0 and m["ai_calls"]==0 and not m["runtime_verified"]; assert (p/"en/README.md").exists() and (p/"nl/README.md").exists(); s=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"scanrepo-snapshot.json").read_text()); assert s["stats"]["snapshot"]["commit"]==m["commit"] and s["stats"]["snapshot"]["mode"]=="local_git_offline"'
+
+  wheel-acceptance:
+    name: Offline wheel acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bootstrap hash-locked packaging tools from PyPI
+        env:
+          PIP_CONFIG_FILE: /dev/null
+        run: |
+          python3 -m venv "$RUNNER_TEMP/scanrepo-wheel-env"
+          "$RUNNER_TEMP/scanrepo-wheel-env/bin/python" -m pip --isolated --disable-pip-version-check install \
+            --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --no-deps --no-cache-dir --force-reinstall \
+            -r tests/wheel-ci-requirements.txt
+          "$RUNNER_TEMP/scanrepo-wheel-env/bin/python" -m pip --isolated --disable-pip-version-check --no-cache-dir check
+      - name: Rebuild and exercise installed CLI and MCP without a package index
+        run: |
+          "$RUNNER_TEMP/scanrepo-wheel-env/bin/python" -m tests.verify_wheel_distribution
