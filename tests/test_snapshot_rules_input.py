@@ -59,3 +59,35 @@ class SnapshotRulesInputTests(unittest.TestCase):
         self.assertEqual(run.returncode, 2, run.stderr)
         self.assertEqual(run.stdout, "")
         self.assertNotIn(str(self.rules), run.stderr)
+
+    def test_bad_rule_shapes_and_duplicate_keys_have_clean_errors(self):
+        for config in (
+            '{"code": 42}',
+            '{"code": [{"id":"marker-private","pattern":"x","severity":[]}]}',
+            '{"ignore_domains":"example.invalid"}',
+            '{"popular_packages":{"pypi":12}}',
+            '{"claims":[{"id":"marker-private","pattern":"x"}]}',
+            '{"code":[],"code":[]}',
+            '{"code":[{"id":"marker-private","pattern":"("}]}',
+            '{"code":[{"id":"marker-private","pattern":"x","confidence":NaN}]}',
+        ):
+            with self.subTest(config=config):
+                self.rules.write_text(config, encoding="utf-8")
+                run = self.cli()
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertEqual(run.stdout, "")
+                self.assertNotIn("Traceback", run.stderr)
+                self.assertNotIn("marker-private", run.stderr)
+                self.assertNotIn(str(self.rules), run.stderr)
+
+    def test_valid_operator_rule_applies_to_committed_source(self):
+        (self.root / "source.py").write_text("value = 271828\n", encoding="utf-8")
+        self.commit = git_init(self.root)
+        self.rules.write_text(json.dumps({"code": [{
+            "id": "fixture-number", "pattern": "271828", "exts": ["py"],
+            "title": "Synthetic fixture hit", "severity": "info",
+        }]}), encoding="utf-8")
+        run = self.cli()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        findings = json.loads(run.stdout)["findings"]
+        self.assertIn("fixture-number", [f["rule_id"] for f in findings])
