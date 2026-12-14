@@ -11,7 +11,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from .git_snapshot import GitSnapshot, GitSnapshotError, is_full_oid
+from .git_snapshot import GitSnapshot, GitSnapshotDeadline, GitSnapshotError, is_full_oid
 
 _DIGEST = re.compile(r"[a-f0-9]{64}", re.ASCII)
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
@@ -45,7 +45,7 @@ def _relative_path(path: str) -> bytes:
 
 
 def bind_source(root: Path, selected_commit: str, reported: SourceBinding, *,
-                max_source_bytes: int = MAX_SOURCE_BYTES) -> SourceBinding:
+                max_source_bytes: int = MAX_SOURCE_BYTES, deadline: float | None = None) -> SourceBinding:
     """Match exact commit, blob SHA-256 and inclusive 1-based LF coordinates.
 
     The selected commit must come from the caller's trusted scan context, not
@@ -64,9 +64,13 @@ def bind_source(root: Path, selected_commit: str, reported: SourceBinding, *,
         raise SourceBindingError("invalid maximum source size")
 
     try:
-        snapshot = GitSnapshot(root, selected_commit)
+        snapshot = GitSnapshot(root, selected_commit, deadline=deadline)
         entry = snapshot.lookup(reported.path, path_bytes)
         data = snapshot.read_blob(entry, max_bytes=max_source_bytes)
+    except GitSnapshotDeadline:
+        if deadline is not None:
+            raise
+        raise SourceBindingError("Git snapshot read deadline exceeded") from None
     except GitSnapshotError as exc:
         raise SourceBindingError(str(exc)) from exc
     if hashlib.sha256(data).hexdigest() != reported.blob_sha256:
