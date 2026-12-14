@@ -34,7 +34,10 @@ def python_graph(sources):
             continue
         modules.setdefault(mod,[]).append(path)
         trees[path]=(mod,tree)
-        declarations[path]={n.name:n.lineno for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef))}
+        declarations[path]={}
+        for node in tree.body:
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)):
+                declarations[path].setdefault(node.name,[]).append(node.lineno)
     def resolve(name, symbol=None):
         paths=modules.get(name,[])
         if len(paths)!=1:
@@ -42,8 +45,9 @@ def python_graph(sources):
         target=paths[0]
         if symbol is None:
             return target,None
-        if symbol in declarations[target]:
-            return target,declarations[target][symbol]
+        lines=declarations[target].get(symbol,[])
+        if len(lines)==1:
+            return target,lines[0]
         return None
     def absolute(mod,path,node):
         if not node.level:
@@ -72,7 +76,11 @@ def python_graph(sources):
                 item.update(target=target,target_line=target_line,resolution='unique_static_candidate')
                 edges.append(item)
             else:
-                item.update(reason='external_ambiguous_or_unresolved',resolution='unresolved')
+                paths=modules.get(name,[])
+                repeated=(symbol is not None and len(paths)==1
+                          and len(declarations[paths[0]].get(symbol,[]))>1)
+                reason='ambiguous_symbol' if repeated else 'external_ambiguous_or_unresolved'
+                item.update(reason=reason,resolution='unresolved')
                 unresolved.append(item)
             return resolved
         for node in tree.body:
