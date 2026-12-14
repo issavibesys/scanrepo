@@ -48,6 +48,9 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
 - [REA static fixture](rea-static-fixture.md) records the first pinned CLI
   contract measurement on an authored import fixture, not JavaScript
   framework coverage or a production adapter (#3).
+- The offline Python Action graph fixture checks cross-file import/call
+  coordinates and refuses to choose a target for duplicate declarations.
+  These are inferred candidates in one authored fixture, not runtime proof (#3).
 - Development baseline `cc686c2` passed [post-merge development CI](https://github.com/issavibesys/scanrepo/actions/runs/49173544267).
   There is no certified release or signed reproducible release artifact.
   **No production gate is closed.**
