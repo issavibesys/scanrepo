@@ -1,0 +1,9 @@
+{
+  "package_version": "6.8.0",
+  "tarball_integrity": "sha512-9QDeRnGqEDzABZyr04eLnBXBv/c6I9/TWu/6M0MD4pEfkySI/BIgwTODIbAReX3C1x6hjw9+Jlx4A2yUSPZ9ww==",
+  "coverage": {"status": "complete", "truncated": false, "omitted_count": 0},
+  "syntax_imports": [
+    {"from": "index.js", "start_line": 1, "to": "greet.js", "resolution": "resolved", "state": "inferred"},
+    {"from": "index.js", "start_line": 2, "to": null, "resolution": "not-found", "state": "inferred"}
+  ]
+}

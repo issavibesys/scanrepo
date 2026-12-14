@@ -86,17 +86,21 @@ producer really ran its command.
 
 ### REA converter
 
-`scanrepo/converters/rea.py` turns the JSON output of REA's static command into evidence records:
+`scanrepo/converters/rea.py` converts supported legacy Electron-shaped REA
+JSON into producer-declared evidence records. It does not interpret the
+current application graph:
 
 ```bash
-npx -y rea-agents@latest analyze-javascript-application /path/to/app --json > rea.json
 python3 -m scanrepo.converters.rea rea.json --root /path/to/repo --out evidence/rea.jsonl
 python3 -m scanrepo /path/to/repo --evidence evidence
 ```
 
 The converter reads explicit `BrowserWindow` web preferences such as `nodeIntegration: true` as class B findings,
 with the file and line REA reports. Dynamic values become class C leads. The field names come from REA's source;
-the output envelope is searched for rather than assumed, so run it on real output before you rely on it.
+the legacy output envelope is searched for rather than assumed, so do not
+treat a successful conversion as verification. See the [pinned REA static
+fixture](docs/rea-static-fixture.md) for what was actually checked on the
+published CLI. REA is optional and is never executed by ScanRepo.
 
 ## Extend the rules
 
