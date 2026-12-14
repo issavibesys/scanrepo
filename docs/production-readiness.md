@@ -121,5 +121,13 @@ The adapter caps the lockfile at 4 MiB and the map at 20,000 package entries
 exits 2 without a report. A report with unsupported descriptors or workspace
 links exits 2 and marks coverage provisional. Exit 0 means only that this
 adapter could enumerate the recorded locations in the supported root lockfile.
-This is not a dependency edge graph, install verification, SBOM, license
-inventory or vulnerability check. G07 remains open.
+Add `--format cyclonedx` to export the bounded inventory as
+[CycloneDX 1.7 JSON](https://cyclonedx.org/docs/1.7/json/). The format does not
+change exit codes. The BOM contains a commit and lockfile digest, opaque
+references to each lockfile instance (including duplicate versions at different
+locations), and explicit coverage: `incomplete` if records were skipped,
+`unknown` otherwise. Package names and versions are still visible. Source
+locations, URL text, dependency edges and registry identifiers are not emitted.
+License and vulnerability checks, runtime scope, installed bytes, dependency
+topology and non-npm ecosystems are not established by this export. G07 remains
+open.

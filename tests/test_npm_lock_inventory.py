@@ -33,9 +33,9 @@ class NpmLockInventoryTests(unittest.TestCase):
         (self.root / name).write_text(data, encoding="utf-8")
         return data.encode()
 
-    def run_inventory(self, sha):
+    def run_inventory(self, sha, *options):
         return subprocess.run(
-            [sys.executable, "-m", "scanrepo.npm_lock_inventory", str(self.root), sha],
+            [sys.executable, "-m", "scanrepo.npm_lock_inventory", str(self.root), sha, *options],
             capture_output=True, text=True, timeout=15, check=False,
         )
 
@@ -120,3 +120,43 @@ class NpmLockInventoryTests(unittest.TestCase):
             run = self.run_inventory(revision)
             self.assertEqual(run.returncode, 2, run.stderr)
             self.assertEqual(run.stdout, "")
+
+    def test_cyclonedx_deterministic_component_identity_and_no_invented_edges(self):
+        raw = self.lock({
+            "node_modules/local-alias": {"name": "shared", "version": "2.0.0",
+                                         "resolved": "https://canary-token@private.example.invalid/file"},
+            "node_modules/parent/node_modules/shared": {"version": "2.0.0", "optional": True},
+        })
+        sha = self.commit()
+        run = self.run_inventory(sha, "--format", "cyclonedx")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.run_inventory(sha, "--format", "cyclonedx").stdout, run.stdout)
+        for hidden in ("local-alias", "node_modules", "canary-token", "private.example.invalid"):
+            self.assertNotIn(hidden, run.stdout)
+        bom = json.loads(run.stdout)
+        self.assertEqual((bom["bomFormat"], bom["specVersion"], bom["version"]),
+                         ("CycloneDX", "1.7", 1))
+        self.assertEqual([(p["name"], p["version"]) for p in bom["components"]],
+                         [("shared", "2.0.0"), ("shared", "2.0.0")])
+        self.assertEqual(len({p["bom-ref"] for p in bom["components"]}), 2)
+        self.assertNotIn("dependencies", bom)
+        self.assertNotIn("vulnerabilities", bom)
+        self.assertTrue(all("purl" not in p and "licenses" not in p for p in bom["components"]))
+        props = {p["name"]: p["value"] for p in bom["metadata"]["properties"]}
+        self.assertEqual(props["scanrepo:git:commit"], sha)
+        self.assertEqual(props["scanrepo:npm:lockfile_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(props["scanrepo:vulnerabilities"], "not_checked")
+        self.assertEqual(bom["compositions"], [{"assemblies": ["scanrepo:root"], "aggregate": "unknown"}])
+
+    def test_cyclonedx_partial_remains_nonzero(self):
+        self.lock({"node_modules/local-package": {"link": True, "resolved": "workspace/local-package"}})
+        sha = self.commit()
+        run = self.run_inventory(sha, "--format", "cyclonedx")
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertNotIn("workspace", run.stdout + run.stderr)
+        bom = json.loads(run.stdout)
+        self.assertEqual(bom["components"], [])
+        self.assertEqual(bom["compositions"][0]["aggregate"], "incomplete")
+        props = {p["name"]: p["value"] for p in bom["metadata"]["properties"]}
+        self.assertEqual(props["scanrepo:npm:skip:link_not_resolved"], "1")
+        self.assertEqual(props["scanrepo:npm:provisional"], "true")
