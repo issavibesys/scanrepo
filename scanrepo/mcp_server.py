@@ -2,6 +2,8 @@
 
 Exposes one tool, `scan_repo`, so AI agents such as Claude Code, Cursor or Codex can call the scanner.
 Everything the tool returns is built from the scanned repository and is untrusted data.
+Requests are UTF-8 lines of at most 64 KiB, including the newline. An
+oversized frame ends the session; clients must reconnect with a valid frame.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from .report import to_json, to_markdown
 
 PROTOCOL_VERSION = "2024-11-05"
 MAX_OUTPUT_CHARS = 60_000
+MAX_INPUT_BYTES = 64 * 1024
 
 TOOLS = [{
     "name": "scan_repo",
@@ -117,13 +120,16 @@ def _error(req_id: Any, code: int, message: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
+    while frame := sys.stdin.buffer.readline(MAX_INPUT_BYTES + 1):
+        if len(frame) > MAX_INPUT_BYTES:
+            response = _error(None, -32600, "request exceeds MCP input limit")
+            print(json.dumps(response), flush=True)
+            return 2
+        if not frame.strip():
             continue
         try:
-            msg = json.loads(line)
-        except ValueError:
+            msg = json.loads(frame.decode("utf-8"))
+        except (ValueError, RecursionError):
             resp: Optional[dict[str, Any]] = _error(None, -32700, "parse error")
         else:
             if not isinstance(msg, dict):
