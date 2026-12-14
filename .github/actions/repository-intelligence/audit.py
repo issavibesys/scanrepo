@@ -5,12 +5,17 @@ import hashlib
 import json
 import os
 import re
-import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+# Import the package shipped with this action, never a package in the scanned checkout.
+ACTION_DIR = Path(__file__).resolve().parent
+if __name__ == "__main__":
+    sys.path[:0] = [str(ACTION_DIR), str(ACTION_DIR.parents[2])]
 from graph import python_graph, declared_dependencies
+from scanrepo.git_snapshot import GitSnapshot, GitSnapshotError
 
 PROMPT = Path(__file__).with_name('PROMPT.md').read_text(encoding='utf-8')
 DENY = ('*.pem','*.key','*.p12','*.pfx','*.jks','*.keystore','*.sqlite*','*.db','*.lock','*lock.json','*lock.yaml','*.min.js','*.map','*.zip','*.tar*','*.png','*.jpg','*.pdf','*.woff*','*.exe','*.dll','*.so','*.der','*.crt','*.cer','*credentials*','*secrets*','*secret*','*.env*','*.npmrc','*.pypirc','*.netrc','*.gitmodules','*id_rsa*','*id_ed25519*')
@@ -20,30 +25,27 @@ DECL = re.compile(r'^\s*(?:(?:export|public|private|protected|static|async|abstr
 IMPORT = re.compile(r'^\s*(?:import\b|from\s+\S+\s+import\b|use\b|using\b|#include\b|require\s*\()')
 
 
-def git(*args):
-    return subprocess.check_output(['git', *args], stderr=subprocess.DEVNULL, timeout=60, env={**os.environ,'GIT_NO_REPLACE_OBJECTS':'1'})
-
-
 def excluded(path, patterns):
     p = Path(path.lower())
     return bool(set(p.parts) & DENY_DIR) or any(fnmatch.fnmatch(path.lower(), g.lower()) or fnmatch.fnmatch(p.name, g.lower()) for g in (*DENY, *patterns))
 
 
-def inventory(commit, patterns):
-    for item in git('ls-tree','-rlz',commit).split(b'\0'):
-        if not item:
-            continue
-        header, raw = item.split(b'\t', 1)
-        mode, kind, oid, size = header.decode().split()
-        path = os.fsdecode(raw)
-        row = dict(path=path, blob=oid, size=int(size) if size.isdigit() else None, status='eligible')
-        if kind != 'blob' or mode not in ('100644','100755'):
+FILE_BYTE_LIMIT = 500_000
+
+
+def inventory(snapshot, patterns):
+    for entry in snapshot.entries():
+        path = os.fsdecode(entry.path)
+        row = dict(path=path, blob=entry.oid, size=entry.size, status='eligible')
+        if not entry.regular:
             row['status']='non_regular_or_submodule'
         elif excluded(path, patterns):
             row['status']='excluded_by_policy'
-        elif row['size'] > 500_000:
+        elif entry.size is None:
+            row['status']='binary_or_unreadable'
+        elif entry.size > FILE_BYTE_LIMIT:
             row['status']='oversize'
-        yield row
+        yield row, entry
 
 
 def symbols_for(path, source):
@@ -191,24 +193,27 @@ def main():
     out.mkdir(mode=0o700,exist_ok=False)
     if os.getenv('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f: f.write(f'report_path={out}\n')
-    commit=git('rev-parse','HEAD').decode().strip()
-    rows=list(inventory(commit,patterns)); all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
+    snapshot=GitSnapshot.at_head(Path.cwd())
+    commit=snapshot.commit
+    rows=[]; all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
     graph_sources={}; graph_bytes=0; graph_skipped=[]; dependencies=[]
     # Hard resource budgets: every unprocessed tracked entry remains in inventory.
     scanned_bytes=0; static_budget=64_000_000; graph_budget=16_000_000
-    for row in rows:
+    for row,entry in inventory(snapshot,patterns):
+        rows.append(row)
         if row['status']!='eligible': continue
         if scanned_bytes+row['size']>static_budget:
             row['status']='static_budget_exhausted'; continue
         scanned_bytes+=row['size']
         try:
-            raw=git('cat-file','blob',row['blob'])
+            raw=snapshot.read_blob(entry,max_bytes=FILE_BYTE_LIMIT)
             source=raw.decode('utf-8')
             if '\x00' in source: raise UnicodeError()
-        except (UnicodeError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
+        except (UnicodeError,GitSnapshotError):
             row['status']='binary_or_unreadable'; continue
         if SENSITIVE.search(source):
             row['status']='potential_secret_excluded'; continue
+        row['blob_sha256']=hashlib.sha256(raw).hexdigest()
         dependencies.extend(declared_dependencies(row['path'],source))
         if row['path'].endswith('.py'):
             if graph_bytes+len(raw)<=graph_budget:
