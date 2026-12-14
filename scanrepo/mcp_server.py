@@ -33,6 +33,7 @@ TOOLS = [{
             "target": {"type": "string", "description": "Local directory, https:// repository URL, or owner/repo on GitHub."},
             "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"},
             "skip": {"type": "array", "items": {"type": "string", "enum": STEP_NAMES[:-1]}, "description": "Steps to skip."},
+            "snapshot_commit": {"type": "string", "description": "Exact full SHA in a local Git checkout. Forces offline snapshot scanning."},
             "no_external": {"type": "boolean", "default": False, "description": "Do not call osv-scanner or npm."},
             "min_confidence": {"type": "number", "minimum": 0, "maximum": 1, "default": 0},
         },
@@ -61,7 +62,10 @@ def call_scan(args: dict[str, Any]) -> dict[str, Any]:
         return _text_result("argument 'min_confidence' must be a number", True)
     if not 0.0 <= min_conf <= 1.0:
         return _text_result("argument 'min_confidence' must be between 0 and 1", True)
+    if "snapshot_commit" in args and not isinstance(args["snapshot_commit"], str):
+        return _text_result("argument 'snapshot_commit' must be a full Git SHA string", True)
     options = ScanOptions(
+        snapshot_commit=args.get("snapshot_commit"),
         skip=frozenset(str(s) for s in (args.get("skip") or [])),
         use_external=not bool(args.get("no_external", False)),
     )

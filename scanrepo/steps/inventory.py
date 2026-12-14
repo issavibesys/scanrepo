@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from ..context import ScanContext
-from ..fsutil import CODE_EXTS, sniff_binary
+from ..fsutil import CODE_EXTS
 from ..models import Finding, StepResult
 from .common import LineIndex, sanitize
 
@@ -142,7 +142,9 @@ def _collect(ctx: ScanContext) -> dict[str, Any]:
     declared, manifest_repos = _manifest_license_and_repos(ctx, manifests)
 
     git: dict[str, Any] = {"available": False}
-    head = ctx.git("rev-parse", "HEAD")
+    if ctx.snapshot is not None:
+        git.update(available=True, commit=ctx.snapshot.commit, snapshot_only=True)
+    head = ctx.git("rev-parse", "HEAD") if ctx.snapshot is None else None
     if head:
         git["available"] = True
         git["commit"] = head.strip()
@@ -224,7 +226,7 @@ def run(ctx: ScanContext) -> StepResult:
     for rf in ctx.files:
         if rf.size == 0:
             continue
-        label = sniff_binary(rf.path, rf.ext)
+        label = ctx.binary_label(rf)
         if label and rf.context == "production":
             binaries += 1
             if binaries <= 20:
@@ -281,11 +283,11 @@ def run(ctx: ScanContext) -> StepResult:
     if walk.skipped_dirs:
         res.not_checked.append("Vendored/dependency directories were not scanned: " + ", ".join(sorted(set(walk.skipped_dirs))[:10])
                                + (" …" if len(set(walk.skipped_dirs)) > 10 else ""))
-    if walk.skipped_large:
+    if walk.skipped_large and ctx.snapshot_sources is None:
         res.not_checked.append(f"{len(walk.skipped_large)} file(s) over {ctx.options.max_file_kb} KB were skipped")
     if walk.skipped_symlinks:
         res.not_checked.append(f"{walk.skipped_symlinks} symlink(s) were not followed")
-    if walk.truncated:
+    if walk.truncated and ctx.snapshot_sources is None:
         res.status = "partial"
         res.not_checked.append(f"Stopped after {ctx.options.max_files} files; the repository is larger")
 

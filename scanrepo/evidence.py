@@ -263,7 +263,7 @@ def load_records(ev_dir: Path) -> tuple[list[tuple[str, int, Any]], list[str]]:
 
 
 def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Optional[str],
-                   categories: set[str]) -> Ingest:
+                   categories: set[str], *, advisory_only: bool = False) -> Ingest:
     out = Ingest()
     ev_dir = Path(ev_dir_arg).expanduser()
     if not ev_dir.is_dir():
@@ -301,6 +301,9 @@ def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Opt
                     out.notes.append(f"schema 2 advisory rejected: {exc}")
             else:
                 advisory[entry.citation_status] += 1
+            continue
+        if advisory_only:
+            out.rejected.append("immutable snapshot mode accepts only schema 2 advisory records")
             continue
         rec, why = _check(raw, root, commit, categories)
         if rec is None:

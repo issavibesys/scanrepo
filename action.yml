@@ -18,6 +18,9 @@ inputs:
     description: "Hide and gate on findings below this confidence (0-1). 0 = show all; gate uses 0.5 when 0."
     required: false
     default: "0"
+  snapshot-commit:
+    description: "Exact full SHA in the local checkout. Enables immutable offline scan."
+    default: ""
   no-external:
     description: "Do not call osv-scanner or npm for known-vulnerability lookups."
     required: false
@@ -43,15 +46,17 @@ runs:
         SR_TARGET: ${{ inputs.target }}
         SR_FAIL_ON: ${{ inputs.fail-on }}
         SR_MIN_CONF: ${{ inputs.min-confidence }}
+        SR_SNAPSHOT_COMMIT: ${{ inputs.snapshot-commit }}
         SR_NO_EXTERNAL: ${{ inputs.no-external }}
         SR_ACTION_PATH: ${{ github.action_path }}
         SR_OUT: ${{ runner.temp }}/scanrepo-report
       run: |
         set -u
         args=("$SR_TARGET" -o "$SR_OUT" -q --fail-on "$SR_FAIL_ON" --min-confidence "$SR_MIN_CONF")
+        if [ -n "$SR_SNAPSHOT_COMMIT" ]; then args+=(--snapshot-commit "$SR_SNAPSHOT_COMMIT"); fi
         if [ "$SR_NO_EXTERNAL" = "true" ]; then args+=(--no-external); fi
         set +e
-        PYTHONPATH="$SR_ACTION_PATH" python3 -m scanrepo "${args[@]}" > "$SR_OUT.stdout.md" 2>"$SR_OUT.stderr.txt"
+        python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from scanrepo.cli import main; raise SystemExit(main())' "$SR_ACTION_PATH" "${args[@]}" > "$SR_OUT.stdout.md" 2>"$SR_OUT.stderr.txt"
         code=$?
         set -e
         cat "$SR_OUT.stderr.txt" >&2 || true

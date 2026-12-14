@@ -55,9 +55,12 @@ metadata and bounded individual blob reads. The Action adds a digest of the
 source bytes it actually accepted to the corresponding inventory row. An
 authored dirty-worktree fixture confirms that its digest and the CLI advisory
 citation check refer to the committed file; an untracked file is not included.
-This is source parity, not parity of both complete scans. The legacy scanner
-still derives its static claims and findings from its working tree. Git tree
-enumeration and whole-run budgets remain separate work.
+The opt-in offline profile runs the legacy checks on the shared Git sources
+without checkout or materialization; see [snapshot mode](../snapshot-mode.md).
+The default legacy scan still reads the working tree. A shared commit and
+selected source digests do not imply identical parser findings or coverage.
+Git tree metadata now has byte and entry limits, but whole-run Python work,
+evidence intake and overall runner bounds remain separate work.
 
 ## REA adapter direction
 

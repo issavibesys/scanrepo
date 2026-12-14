@@ -2,6 +2,7 @@ name: Repository Intelligence Tests
 on:
   pull_request:
     paths:
+      - 'action.yml'
       - '.github/actions/repository-intelligence/**'
       - '.github/workflows/repository-intelligence*.yml'
       - 'tests/**'
@@ -10,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'action.yml'
       - '.github/actions/repository-intelligence/**'
       - '.github/workflows/repository-intelligence*.yml'
       - 'tests/**'
@@ -34,8 +36,14 @@ jobs:
         uses: ./.github/actions/repository-intelligence
         with:
           mode: static
+          snapshot_commit: ${{ github.sha }}
+      - name: Offline CLI snapshot smoke
+        env:
+          SNAPSHOT_COMMIT: ${{ github.sha }}
+        run: |
+          python3 -m scanrepo . --snapshot-commit "$SNAPSHOT_COMMIT" -q -f json > "$RUNNER_TEMP/scanrepo-snapshot.json"
       - name: Verify manifest
         env:
           REPORT_PATH: ${{ steps.audit.outputs.report_path }}
         run: |
-          python3 -c 'import json, os, pathlib; p=pathlib.Path(os.environ["REPORT_PATH"]); m=json.loads((p/"manifest.json").read_text()); assert m["tracked_files"]>0 and m["ai_calls"]==0 and not m["runtime_verified"]; assert (p/"en/README.md").exists() and (p/"nl/README.md").exists()'
+          python3 -c 'import json, os, pathlib; p=pathlib.Path(os.environ["REPORT_PATH"]); m=json.loads((p/"manifest.json").read_text()); assert m["tracked_files"]>0 and m["ai_calls"]==0 and not m["runtime_verified"]; assert (p/"en/README.md").exists() and (p/"nl/README.md").exists(); s=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"scanrepo-snapshot.json").read_text()); assert s["stats"]["snapshot"]["commit"]==m["commit"] and s["stats"]["snapshot"]["mode"]=="local_git_offline"'
