@@ -103,3 +103,23 @@ Untrusted inputs include Git names/blobs, dependency manifests, documentation, m
 4. Verify report checksums and manifest, then corroborate model output against source and CI evidence.
 5. Track findings in issues with owner, acceptance criteria, risk and rollback; never auto-apply findings.
 6. Roll back by pinning the last reviewed action commit and disable AI secrets if exposure is suspected. Rotate affected credentials and review artifact/provider retention.
+
+### G07: Offline root npm lockfile inventory
+
+Run `python3 -m scanrepo.npm_lock_inventory /absolute/path/to/local/repo FULL_COMMIT_SHA`.
+It reads the tracked root `npm-shrinkwrap.json`, or `package-lock.json` if shrinkwrap
+is absent, from that commit. It never uses the working copy, contacts a registry,
+runs npm, installs dependencies or executes target code. It reads the
+[`packages` map documented by npm](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages)
+in versions 2 and 3. Location and version distinguish nested copies and aliases;
+npm's dev/optional flags are recorded, not treated as runtime evidence.
+Source locations are never copied to output. Keep the report private if names
+or versions themselves are sensitive.
+
+The adapter caps the lockfile at 4 MiB and the map at 20,000 package entries
+(excluding the project root). Missing, malformed, unsupported or oversized input
+exits 2 without a report. A report with unsupported descriptors or workspace
+links exits 2 and marks coverage provisional. Exit 0 means only that this
+adapter could enumerate the recorded locations in the supported root lockfile.
+This is not a dependency edge graph, install verification, SBOM, license
+inventory or vulnerability check. G07 remains open.
