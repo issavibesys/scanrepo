@@ -106,3 +106,42 @@ class SnapshotEntrypointTests(unittest.TestCase):
         self.assertTrue(mcp["isError"])
         self.assertEqual(cli.stderr.strip(), "scan-repo: " + mcp["content"][0]["text"])
         self.assertFalse(self.marker.exists(), "scanned Python source was executed")
+
+    def add_root_readmes(self, count):
+        for i in range(count):
+            (self.root / f"README.{i}.md").write_text(f"# Fixture {i}\n", encoding="utf-8")
+        self.commit = git_init(self.root)
+
+    def test_exactly_five_root_readmes_does_not_make_coverage_incomplete(self):
+        self.add_root_readmes(4)
+        cli = self.cli()
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        report = json.loads(cli.stdout)
+        claims = next(step for step in report["steps"] if step["name"] == "claims")
+        self.assertEqual(len(claims["data"]["readmes"]), 5)
+        self.assertNotIn("root_readmes_skipped", claims["data"])
+
+    def test_readme_cap_is_provisional_on_both_entrypoints_but_legacy_is_unchanged(self):
+        self.add_root_readmes(5)
+        cli = self.cli()
+        self.assertEqual(cli.returncode, 2, cli.stderr)
+        mcp = self.mcp()
+        self.assertTrue(mcp["isError"])
+        report = self.normalized(json.loads(cli.stdout))
+        self.assertEqual(report, self.normalized(json.loads(mcp["content"][0]["text"])))
+        self.assertEqual(report["stats"]["snapshot"]["coverage_gaps"],
+                         [{"kind": "step", "reason": "partial", "step": "claims"}])
+        self.assertTrue(report["risk"]["provisional"])
+        claims = next(step for step in report["steps"] if step["name"] == "claims")
+        self.assertEqual(len(claims["data"]["readmes"]), 5)
+        self.assertEqual(claims["data"]["root_readmes_skipped"], 1)
+
+        legacy = subprocess.run(
+            [sys.executable, "-m", "scanrepo", str(self.root), "--no-external", "-q", "-f", "json"],
+            cwd=REPO, capture_output=True, timeout=30, encoding="utf-8",
+        )
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        legacy_report = json.loads(legacy.stdout)
+        legacy_claims = next(step for step in legacy_report["steps"] if step["name"] == "claims")
+        self.assertNotIn("root_readmes_skipped", legacy_claims["data"])
+        self.assertNotIn("provisional", legacy_report["risk"])
