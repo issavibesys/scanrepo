@@ -1,6 +1,7 @@
 """External evidence contract (input to step 2).
 
-Tools write evidence records in one fixed JSON format into a directory outside the scanned repository.
+Legacy records use schema 1. See evidence_v2.py for advisory-only schema 2.
+Tools write evidence records into a directory outside the scanned repository.
 scanrepo validates every record and decides what it may change. Producers are trusted only for what they
 declare: scanrepo checks the format, the command allowlist, the commit and the file location, but it does
 not verify that a producer really ran its command, and it never runs a producer itself.
@@ -26,11 +27,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from .evidence_v2 import SCHEMA_V2, normalize_advisory
 from .fsutil import classify_context
 from .models import CONTRADICTION_CLASSES, EVIDENCE_CLASSES, SEVERITIES, Claim, Finding
 from .steps.common import sanitize
 
 SCHEMA = 1
+MAX_ADVISORIES = 32
 MAX_RECORDS = 5000
 MAX_FILE_BYTES = 5_000_000
 MAX_NOTES = 20
@@ -282,7 +285,23 @@ def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Opt
 
     by_class = {c: 0 for c in EVIDENCE_CLASSES}
     by_producer: dict[str, int] = {}
+    advisory = {"producer-reported": 0, "snapshot-bound": 0, "rejected": 0, "not_checked": 0}
+    advisory_checked = 0
     for source, n, raw in records:
+        if isinstance(raw, dict) and raw.get("schema") == SCHEMA_V2:
+            if advisory_checked >= MAX_ADVISORIES:
+                advisory["not_checked"] += 1
+                continue
+            advisory_checked += 1
+            try:
+                entry = normalize_advisory(root, commit, raw)
+            except ValueError as exc:
+                advisory["rejected"] += 1
+                if len(out.notes) < MAX_NOTES:
+                    out.notes.append(f"schema 2 advisory rejected: {exc}")
+            else:
+                advisory[entry.citation_status] += 1
+            continue
         rec, why = _check(raw, root, commit, categories)
         if rec is None:
             out.rejected.append(f"{source}:{n}: {why}")
@@ -297,6 +316,15 @@ def apply_evidence(root: Path, ev_dir_arg: str, claims: list[Claim], commit: Opt
 
     out.summary = {"accepted": out.accepted, "rejected": len(out.rejected), "by_class": by_class,
                    "by_producer": by_producer, "commit_checked": bool(commit)}
+    if any(advisory.values()):
+        out.summary["schema_2_advisory"] = advisory
+        out.notes.append("schema 2 advisory citations: " +
+                         ", ".join(f"{key}={value}" for key, value in advisory.items()))
+        out.not_checked.append(
+            "Schema 2 advisory records never affect verdicts or findings. Snapshot-bound citations "
+            "match committed bytes, not necessarily the working tree; observations and producer identity "
+            "were not independently verified."
+        )
     counts = ", ".join(f"{k}: {v}" for k, v in by_class.items() if v) or "none"
     out.notes.append(f"external evidence: {out.accepted} accepted ({counts}), {len(out.rejected)} rejected")
     out.notes.extend(f"rejected {sanitize(r, 240)}" for r in out.rejected[:MAX_NOTES])

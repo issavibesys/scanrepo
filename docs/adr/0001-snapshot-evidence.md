@@ -39,10 +39,13 @@ compares a supplied source locator to the caller's full commit and checks
 the tracked Git blob's bytes, documented text limits and 1-based inclusive
 line range. It does not expose source text or execute the target. It is not
 a replacement for runner/process isolation or the existing evidence policy.
-The legacy CLI, MCP, schema v1 and Action still behave as before until
-migration; in particular this change does not fix legacy ingestion's short
-commit or dirty-worktree ambiguity. Normalized reporting must never silently
-upgrade a schema v1 record to bound or verified.
+[Schema 2 advisory input](advisory-evidence-v2.md) makes these distinctions
+visible in the existing evidence report without changing claim verdicts or
+scores. It checks citations to an exact HEAD commit, not whether the legacy
+scanner analyzed the committed bytes. The CLI and MCP still use the
+working-tree engine, legacy v1 remains unchanged, and the Action does not
+ingest advisory v2. Normalized reporting never upgrades a schema v1 record
+to bound or verified.
 
 ## REA adapter direction
 

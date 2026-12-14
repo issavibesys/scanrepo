@@ -32,7 +32,9 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
 - [ADR 0001](adr/0001-snapshot-evidence.md) proposes one snapshot and separates
   producer assertions, source binding and independent corroboration. The first
   standalone source-binding API checks exact commit, blob digest and line range.
-  CLI/MCP, legacy evidence ingestion and Action integration remain open (#2).
+  [Schema 2 advisory input](advisory-evidence-v2.md) reports citation status
+  without changing verdicts. The shared immutable scan path and Action
+  integration remain open (#2); neither schema authenticates producers.
 - [REA static fixture](rea-static-fixture.md) records the first pinned CLI
   contract measurement on an authored import fixture, not JavaScript
   framework coverage or a production adapter (#3).
