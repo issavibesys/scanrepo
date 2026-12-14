@@ -18,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="scan-repo",
         description="Static scan of a repository for unsupported claims and vulnerabilities. Never executes the scanned code.",
-        epilog="Steps: " + ", ".join(STEP_NAMES) + ". Exit codes: 0 ok, 1 findings at/above --fail-on, 2 error.",
+        epilog="Steps: " + ", ".join(STEP_NAMES) + ". Exit codes: 0 ok, 1 findings at/above --fail-on, 2 error or incomplete snapshot.",
     )
     p.add_argument("target", help="local directory, https:// repository URL, or owner/repo (GitHub)")
     p.add_argument("-f", "--format", choices=("markdown", "json", "sarif"), default="markdown", help="stdout format (default: markdown)")
@@ -74,4 +74,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sys.stdout.write(text if text.endswith("\n") else text + "\n")
     if not args.quiet:
         print(f"scan-repo: {summary_line(report)}", file=sys.stderr)
+    if report.incomplete_snapshot:
+        print("scan-repo: snapshot coverage incomplete; see the report for unchecked items", file=sys.stderr)
+        return EXIT_ERROR
     return EXIT_FINDINGS if report.exceeds(args.fail_on, gate_conf) else EXIT_OK

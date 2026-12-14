@@ -35,6 +35,8 @@ def to_markdown(report: Report, min_confidence: float = 0.0, limit: int = 200) -
     elif report.commit:
         add(f"- **Commit:** `{report.commit[:12]}` (Git metadata, not a source binding)")
     add(f"- **Scanned:** {report.scanned_at} (scanrepo {report.tool_version})")
+    if report.incomplete_snapshot:
+        add("- **Coverage:** Incomplete. Results are provisional and describe only the checked subset.")
     add(f"- **Risk score:** {report.risk_score}/100 ({report.risk_level})")
     sev = report.stats.get("findings_by_severity", {})
     add("- **Findings:** " + ", ".join(f"{sev.get(s, 0)} {s}" for s in ("critical", "high", "medium", "low", "info")))

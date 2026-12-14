@@ -41,3 +41,21 @@ file and a tracked symlink. CLI and MCP agree on snapshot findings and source
 selection; the bilingual Action agrees on source digests for files included
 by all three. This is not a certification of identical parser or report
 coverage, authenticated external evidence, or production readiness.
+
+
+## Incomplete results and exit status
+
+An offline snapshot report declares `stats.snapshot.coverage_status` and
+structured `coverage_gaps`. Missing/unreadable content, processing limits,
+skipped or interrupted steps, invalid rules and unchecked requested
+advisory evidence make coverage incomplete. Intentional offline boundaries
+such as external vulnerability feeds and nonregular or vendored files remain
+visible exclusions, not failures of the static profile.
+
+An incomplete snapshot keeps the findings collected so far as provisional
+JSON, Markdown and SARIF, but the CLI exits **2** (including with `--fail-on
+none`). MCP flags this report as an error while still returning it, or
+returns valid JSON explaining that the CLI is required when the MCP size
+cap would truncate a JSON report. These rules do not change the legacy
+worktree mode. A completed offline static profile is not a clean security
+verdict or a production certification.
