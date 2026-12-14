@@ -39,7 +39,7 @@ Explicitly select ai only if source-code disclosure to the configured provider i
 - symbols.json: Python AST declarations and other-language heuristic candidates.
 - edges.json: imports, call candidates and model-inferred wiring.
 - slices.json: slice results, failures, unresolved references.
-- python-graph.json: unique Python module/import/call candidates, ambiguity and graph-budget exclusions; inferred, not proof of binding.
+- python-graph.json: unique Python module/import/call candidates, ambiguity and graph-budget exclusions; inferred, not proof of binding. Multiple top-level declarations of the same symbol in a uniquely named module are recorded as unresolved (`ambiguous_symbol`), not silently replaced by the last declaration.
 - dependencies.json: declared dependency names/scopes from package.json, pyproject.toml and requirements files; no resolved versions or transitive SBOM.
 - checksums.json: SHA-256 digest of every report file; integrity check, not a signature.
 - en/README.md and nl/README.md: bilingual inventory and coverage.

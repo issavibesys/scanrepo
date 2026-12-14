@@ -53,6 +53,44 @@ class RepositoryIntelligenceTests(unittest.TestCase):
         graph=audit.python_graph({'src/a.py':'def x(): pass','a.py':'def x(): pass','b.py':'from a import x\nx()'})
         self.assertFalse(graph['edges'])
         self.assertTrue(graph['unresolved'])
+    def test_duplicate_provider_symbols_remain_unresolved_in_static_report(self):
+        tool=ROOT/'.github/actions/repository-intelligence/audit.py'
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); repo=root/'fixture'; repo.mkdir()
+            (repo/'producer.py').write_text(
+                'def repeat(): return 1\n'
+                'async def repeat(): return 2\n'
+                'def unique(): return 3\n', encoding='utf-8')
+            (repo/'consumer.py').write_text(
+                'from producer import repeat, unique\n'
+                'def use_repeat(): return repeat()\n'
+                'def use_unique(): return unique()\n', encoding='utf-8')
+            for args in (['init','-q'], ['add','.'], [
+                '-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                'commit','-qm','authored graph fixture'
+            ]):
+                subprocess.run(['git',*args],cwd=repo,check=True)
+            commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=repo,text=True).strip()
+            env={**os.environ,'RUNNER_TEMP':d,'AUDIT_OUTPUT':'report',
+                 'AUDIT_MODE':'static','AUDIT_REQUIRE_COMPLETE':'false',
+                 'AUDIT_SNAPSHOT_COMMIT':commit,'AUDIT_EXCLUDE':''}
+            env.pop('GITHUB_OUTPUT',None)
+            result=subprocess.run([sys.executable,'-I',str(tool)],cwd=repo,env=env,
+                                  capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stderr)
+            manifest=json.loads((root/'report/manifest.json').read_text())
+            self.assertEqual((manifest['commit'],manifest['ai_calls'],manifest['runtime_verified']),
+                             (commit,0,False))
+            graph=json.loads((root/'report/python-graph.json').read_text())
+            inferred=[(e['kind'],e.get('symbol'),e['line'],e.get('target'),e.get('target_line'))
+                      for e in graph['edges'] if e['path']=='consumer.py']
+            self.assertEqual(inferred,[('import_candidate','unique',1,'producer.py',3),
+                                       ('call_candidate','unique',3,'producer.py',3)])
+            unresolved=[(e['kind'],e.get('symbol'),e['line'],e['reason'],e['resolution'])
+                        for e in graph['unresolved'] if e['path']=='consumer.py']
+            self.assertEqual(unresolved,[('import_candidate','repeat',1,'ambiguous_symbol','unresolved'),
+                                         ('call_candidate','repeat',2,'ambiguous_symbol','unresolved')])
+
     def test_declared_dependencies(self):
         deps=audit.declared_dependencies('package.json','{"dependencies":{"react":"^19","@a/b":"https://user:password@example.invalid"},"devDependencies":{"vite":"1"}}')
         self.assertEqual({d['name'] for d in deps},{'react','@a/b','vite'})
