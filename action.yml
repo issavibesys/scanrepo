@@ -1,6 +1,6 @@
-name: "scanrepo"
+name: "repochallenger"
 description: "Static scan for unsupported claims, vulnerabilities and risky defaults. Never executes the repository's code."
-author: "scanrepo"
+author: "issavibesys"
 branding:
   icon: "shield"
   color: "gray-dark"
@@ -39,7 +39,7 @@ runs:
       with:
         python-version: "3.11"
 
-    - name: Run scanrepo
+    - name: Run repochallenger
       id: run
       shell: bash
       env:
