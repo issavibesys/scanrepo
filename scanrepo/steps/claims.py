@@ -351,7 +351,8 @@ def run(ctx: ScanContext) -> StepResult:
     res = StepResult("claims")
     facts = _facts(ctx)
     # only the root README describes the project; READMEs in subfolders describe parts of it
-    readmes = [rf for rf in ctx.files if rf.name_lower.startswith("readme") and rf.rel.count("/") == 0][:5]
+    root_readmes = [rf for rf in ctx.files if rf.name_lower.startswith("readme") and "/" not in rf.rel]
+    readmes = root_readmes[:5]
     if not readmes:
         res.notes.append("No README found, so there are no claims to verify")
         res.findings.append(Finding("claims", "readme.missing", "No README found", "info", 0.5, None, None, "", "production"))
@@ -384,6 +385,11 @@ def run(ctx: ScanContext) -> StepResult:
     ext = _external(ctx, res)
     counts = Counter(c.status for c in res.claims)
     res.data = {"claims_by_status": dict(counts), "readmes": [r.rel for r in readmes]}
+    if ctx.snapshot is not None and len(root_readmes) > len(readmes):
+        skipped = len(root_readmes) - len(readmes)
+        res.status = "partial"
+        res.data["root_readmes_skipped"] = skipped
+        res.not_checked.append(f"Root README limit reached: {skipped} file(s) were not checked for claims")
     if ext:
         res.data["evidence"] = ext
     res.not_checked.append("Only README files are read for claims; website, docs site and registry descriptions are not")
