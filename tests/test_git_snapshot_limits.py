@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,7 +12,8 @@ from unittest.mock import patch
 
 from scanrepo.cli import main
 from scanrepo.git_snapshot import (
-    GitSnapshot, GitSnapshotDeadline, GitSnapshotOutputLimit, _bounded_output,
+    GitSnapshot, GitSnapshotDeadline, GitSnapshotError, GitSnapshotOutputLimit,
+    _bounded_output, _verify_blob_identity,
 )
 from tests.gitutil import git_init
 
@@ -67,3 +69,30 @@ class SnapshotLimitTests(unittest.TestCase):
             snap.read_blob(entry, max_bytes=100)
         self.assertEqual(len(execute.call_args_list), 4)
         self.assertTrue(all(c.kwargs["deadline"] == deadline for c in execute.call_args_list))
+
+    def test_blob_identity_agrees_with_git_in_both_object_formats(self):
+        for fmt, oid_length in (("sha1", 40), ("sha256", 64)):
+            with self.subTest(object_format=fmt), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                files = {"empty.txt": b"", "multibyte.txt": "café\r\n".encode("utf-8")}
+                for name, content in files.items():
+                    (root / name).write_bytes(content)
+                commit = git_init(root, object_format=fmt)
+                self.assertEqual(len(commit), oid_length)
+                snapshot = GitSnapshot(root, commit)
+                for name, content in files.items():
+                    entry = snapshot.lookup(name, name.encode("ascii"))
+                    self.assertEqual(snapshot.read_blob(entry, max_bytes=1024), content)
+                entry = snapshot.lookup("multibyte.txt", b"multibyte.txt")
+                with self.assertRaisesRegex(GitSnapshotError, "identity differs"):
+                    _verify_blob_identity(b"0" * entry.size, entry)
+                with self.assertRaisesRegex(GitSnapshotError, "length differs"):
+                    _verify_blob_identity(b"", entry)
+
+                result = subprocess.run(
+                    [sys.executable, "-m", "scanrepo", str(root), "--snapshot-commit",
+                     commit, "-q", "-f", "json"],
+                    capture_output=True, text=True, check=True,
+                )
+                report = json.loads(result.stdout)
+                self.assertEqual(report["stats"]["snapshot"]["commit"], commit)

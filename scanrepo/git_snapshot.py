@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -34,6 +35,18 @@ class GitSnapshotDeadline(GitSnapshotError):
 
 class GitSnapshotOutputLimit(GitSnapshotError):
     """The Git response exceeded the caller's byte budget."""
+
+
+def _verify_blob_identity(data: bytes, entry: GitTreeEntry) -> None:
+    if entry.size != len(data):
+        raise GitSnapshotError("Git blob length differs from the tree inventory")
+    # SHA-1 is required for compatibility with Git's legacy object format;
+    # neither object format authenticates the repository or producer.
+    digest = hashlib.sha1(usedforsecurity=False) if len(entry.oid) == 40 else hashlib.sha256()
+    digest.update(f"blob {len(data)}\0".encode("ascii"))
+    digest.update(data)
+    if digest.hexdigest() != entry.oid:
+        raise GitSnapshotError("Git blob identity differs from the tree inventory")
 
 
 def _bounded_output(cmd: list[str], env: dict[str, str], *,
@@ -181,6 +194,5 @@ class GitSnapshot:
         if not 0 <= entry.size <= max_bytes:
             raise GitSnapshotError("source exceeds binding size limit")
         data = _git(self.root, "cat-file", "blob", entry.oid, deadline=self.deadline, max_bytes=entry.size)
-        if len(data) != entry.size:
-            raise GitSnapshotError("Git blob length differs from the tree inventory")
+        _verify_blob_identity(data, entry)
         return data
