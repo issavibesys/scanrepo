@@ -18,11 +18,12 @@ REPO = Path(__file__).resolve().parents[1]
 SOURCE_DATE_EPOCH = "1700000000"
 
 
-def run(argv, cwd, env, input=None):
+def run(argv, cwd, env, input=None, *, expected_exit=0):
     result = subprocess.run(argv, cwd=cwd, env=env, input=input, text=True,
                             encoding="utf-8", capture_output=True, timeout=60)
-    if result.returncode:
-        raise RuntimeError(f"{Path(argv[0]).name} exit {result.returncode}: {result.stderr[-2000:]}")
+    if result.returncode != expected_exit:
+        raise RuntimeError(f"{Path(argv[0]).name} exit {result.returncode} (expected {expected_exit}): "
+                           f"{result.stderr[-2000:]}")
     return result.stdout
 
 
@@ -54,28 +55,39 @@ def check_installed(root, wheel, env):
     run([str(scripts / ("python" + suffix)), "-I", "-m", "pip", "install",
          "--no-index", "--no-deps", str(wheel)], root, env)
 
-    cli = json.loads(run([str(scripts / ("scan-repo" + suffix)), str(target),
-                         "--snapshot-commit", commit, "-q", "-f", "json"], root, env))
-    frame = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-             "params": {"name": "scan_repo", "arguments": {
-                 "target": str(target), "snapshot_commit": commit, "format": "json"}}}
-    reply = json.loads(run([str(scripts / ("scanrepo-mcp" + suffix))], root, env,
-                           json.dumps(frame) + "\n"))
-    result = reply["result"]
-    mcp = json.loads(result["content"][0]["text"])
-    if result["isError"] or reply["id"] != 1:
-        raise RuntimeError("Installed MCP entry point returned an error")
-    for report in (cli, mcp):
-        snap = report["stats"]["snapshot"]
-        if (report["commit"], snap["mode"], snap["selected_files"], snap["coverage_status"]) != (
-            commit, "local_git_offline", 2, "within_configured_static_scope"
-        ):
-            raise RuntimeError("Unexpected installed snapshot result")
-        del report["scanned_at"]
-        for step in report["steps"]:
-            del step["duration_s"]
-    if cli != mcp:
-        raise RuntimeError("Installed CLI and MCP stable reports differ")
+    for partial in (False, True):
+        cli_args = [str(scripts / ("scan-repo" + suffix)), str(target),
+                    "--snapshot-commit", commit, "-q", "-f", "json"]
+        args = {"target": str(target), "snapshot_commit": commit, "format": "json"}
+        if partial:
+            cli_args += ["--skip", "inventory"]
+            args["skip"] = ["inventory"]
+        cli = json.loads(run(cli_args, root, env, expected_exit=2 if partial else 0))
+        frame = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                 "params": {"name": "scan_repo", "arguments": args}}
+        ping = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+        wire = json.dumps(frame) + "\n" + json.dumps(ping) + "\n"
+        reply, ping_reply = map(json.loads, run([str(scripts / ("scanrepo-mcp" + suffix))],
+                                               root, env, wire).splitlines())
+        if reply["id"] != 1 or ping_reply != {"jsonrpc": "2.0", "id": 2, "result": {}}:
+            raise RuntimeError("Unexpected installed MCP response sequence")
+        result = reply["result"]
+        if result["isError"] is not partial:
+            raise RuntimeError("Installed MCP entry point returned the wrong coverage status")
+        mcp = json.loads(result["content"][0]["text"])
+        for report in (cli, mcp):
+            snap = report["stats"]["snapshot"]
+            status = "incomplete" if partial else "within_configured_static_scope"
+            expected_gaps = [{"kind": "step", "reason": "skipped", "step": "inventory"}] if partial else []
+            if ((report["commit"], snap["mode"], snap["selected_files"], snap["coverage_status"],
+                 snap["coverage_gaps"]) != (commit, "local_git_offline", 2, status, expected_gaps)
+                    or report["risk"].get("provisional", False) is not partial):
+                raise RuntimeError("Unexpected installed snapshot result")
+            del report["scanned_at"]
+            for step in report["steps"]:
+                del step["duration_s"]
+        if cli != mcp:
+            raise RuntimeError("Installed CLI and MCP stable reports differ")
     return cli["stats"]["snapshot"]["selected_files"]
 
 
@@ -99,7 +111,7 @@ def main():
                           "python": sys.version.split()[0], "pip": version("pip"),
                           "setuptools": version("setuptools"), "wheel_tool": version("wheel"),
                           "installed_entrypoints": ["scan-repo", "scanrepo-mcp"],
-                          "fixture_files": selected}, sort_keys=True))
+                          "fixture_files": selected, "installed_provisional_parity": True}, sort_keys=True))
     return 0
 
 
