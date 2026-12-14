@@ -50,6 +50,22 @@ G01–G05 are release blockers. G06–G08 are additionally required before claim
   There is no certified release or signed reproducible release artifact.
   **No production gate is closed.**
 
+## Offline CLI and MCP acceptance evidence (#6, #9)
+
+Run `python3 -m unittest -v tests.test_snapshot_entrypoints` from the source
+checkout. This starts the public CLI and MCP stdio entry points in separate
+processes against an authored local Git fixture, with no external providers.
+
+- A dirty checkout and untracked file must not affect committed evidence.
+  The two reports must match, ignoring only scan timestamps and durations.
+- An explicitly skipped check must return CLI exit 2 and MCP `isError`;
+  both must still return the same valid, provisional JSON report.
+- An abbreviated commit must be rejected without a report. A following MCP
+  ping must still succeed, and the fixture's execution marker must be absent.
+
+This is single-host, source-checkout acceptance. It does not certify an
+installed distribution, two independent external consumers, or a release.
+
 ## Hardening implemented in PR #1
 
 - Separate original scanrepo and read-only Git snapshot analysis; integration remains open (#2).
