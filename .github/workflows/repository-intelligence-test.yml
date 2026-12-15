@@ -35,6 +35,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_repository_intelligence.py -v
       - name: Existing scanner regression suite
         run: python3 -m unittest discover -s tests -t . -v
+      - name: Offline scale and dirty snapshot benchmark
+        run: python3 -m tests.benchmark_snapshot
       - name: Static audit smoke test
         id: audit
         uses: ./.github/actions/repository-intelligence

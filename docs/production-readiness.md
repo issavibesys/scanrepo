@@ -134,3 +134,15 @@ locations, URL text, dependency edges and registry identifiers are not emitted.
 License and vulnerability checks, runtime scope, installed bytes, dependency
 topology and non-npm ecosystems are not established by this export. G07 remains
 open.
+
+### G04/G05: Hosted synthetic snapshot scale regression
+
+The repository test workflow runs `python3 -m tests.benchmark_snapshot` against
+authored Git fixtures with 65, 1,025 and 1,537 tracked files. It verifies selection
+counts and complete status within the configured static scope, confirms that
+a capped run exits 2 with exactly 57 excluded files, and replays the monorepo
+after dirty writes, a deletion and an untracked file. The pinned commit,
+selection digest, counts, byte totals and coverage must match on replay.
+Elapsed time is diagnostic, not a latency threshold. This does not test
+checkpoint interruption/resumption, dependency-aware invalidation, runtime
+behavior or production scale.
