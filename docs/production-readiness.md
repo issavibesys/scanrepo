@@ -146,3 +146,15 @@ selection digest, counts, byte totals and coverage must match on replay.
 Elapsed time is diagnostic, not a latency threshold. This does not test
 checkpoint interruption/resumption, dependency-aware invalidation, runtime
 behavior or production scale.
+
+### G04: Deterministic metadata partitions
+
+`python3 -m scanrepo.snapshot_delta REPO BEFORE_SHA AFTER_SHA --partitions`
+adds a versioned work partition plan without changing the default delta schema.
+Canonical UTF-8 paths go to one of 256 buckets by the first byte of SHA-256.
+Only nonempty buckets are emitted; each digest covers sorted path, mode, Git
+object ID and size rows. Insertions do not shift unrelated paths between
+buckets. If either inventory is provisional, `changed_partition_ids` is null
+and the command still exits 2. Equal metadata digests do not authorize reuse of
+analysis, reports or evidence. Dependency invalidation, verified payload reuse
+and interrupted/resumed audit are not implemented by this command.
