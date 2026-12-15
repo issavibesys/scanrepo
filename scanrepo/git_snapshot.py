@@ -178,12 +178,21 @@ class GitSnapshot:
             yield self._parse(packed[pos:end])
             pos = end + 1
 
-    def lookup(self, path: str, expected_bytes: bytes) -> GitTreeEntry:
+    def find_entry(self, path: str, expected_bytes: bytes) -> GitTreeEntry | None:
+        """Find one exact tracked path; distinguish absence from a non-regular entry."""
         output = _git(self.root, "ls-tree", "-lz", "--full-tree", self.commit, "--", path, deadline=self.deadline)
+        if not output:
+            return None
         if not output.endswith(b"\0") or output.count(b"\0") != 1:
-            raise GitSnapshotError("source is not a regular tracked blob in the selected commit")
+            raise GitSnapshotError("Git lookup did not return one exact tree entry")
         item = self._parse(output[:-1])
-        if item.path != expected_bytes or not item.regular:
+        if item.path != expected_bytes:
+            raise GitSnapshotError("Git lookup returned a different path")
+        return item
+
+    def lookup(self, path: str, expected_bytes: bytes) -> GitTreeEntry:
+        item = self.find_entry(path, expected_bytes)
+        if item is None or not item.regular:
             raise GitSnapshotError("source is not a regular tracked blob in the selected commit")
         return item
 

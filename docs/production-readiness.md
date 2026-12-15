@@ -108,7 +108,10 @@ Untrusted inputs include Git names/blobs, dependency manifests, documentation, m
 
 Run `python3 -m scanrepo.npm_lock_inventory /absolute/path/to/local/repo FULL_COMMIT_SHA`.
 It reads the tracked root `npm-shrinkwrap.json`, or `package-lock.json` if shrinkwrap
-is absent, from that commit. It never uses the working copy, contacts a registry,
+is absent, from that commit. Literal Git lookups do not enumerate unrelated
+subtrees, so the full-snapshot tree-entry cap does not block this root-only
+query. A present but unsupported shrinkwrap fails closed rather than falling
+back. The command never uses the working copy, contacts a registry,
 runs npm, installs dependencies or executes target code. It reads the
 [`packages` map documented by npm](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages)
 in versions 2 and 3. Location and version distinguish nested copies and aliases;

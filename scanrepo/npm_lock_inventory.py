@@ -14,7 +14,7 @@ from .git_snapshot import GitSnapshot, GitSnapshotError
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_PACKAGES = 20_000
-ROOT_NAMES = (b"npm-shrinkwrap.json", b"package-lock.json")
+ROOT_NAMES = ("npm-shrinkwrap.json", "package-lock.json")
 NAME = r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
 LOCATION = re.compile(rf"(?:node_modules/{NAME}/)*node_modules/({NAME})", re.ASCII)
 VERSION = re.compile(
@@ -104,15 +104,13 @@ def _parse(data, deadline):
 def inventory(root, commit):
     deadline = time.monotonic() + 120
     snapshot = GitSnapshot.from_checkout_root(root, commit, deadline=deadline)
-    entries = {}
-    for entry in snapshot.entries():
-        if time.monotonic() >= deadline:
-            raise LockError("npm inventory deadline exceeded")
-        if entry.path in ROOT_NAMES:
-            if entry.path in entries:
-                raise LockError("duplicate root lockfile entry")
-            entries[entry.path] = entry
-    entry = next((entries[name] for name in ROOT_NAMES if name in entries), None)
+    # Search only the two literal root paths. A present but unsupported
+    # shrinkwrap is authoritative and must never fall back to package-lock.
+    entry = None
+    for name in ROOT_NAMES:
+        entry = snapshot.find_entry(name, name.encode("ascii"))
+        if entry is not None:
+            break
     if entry is None:
         raise LockError("no root npm lockfile in this commit")
     if not entry.regular or entry.size is None or entry.size > MAX_BYTES:

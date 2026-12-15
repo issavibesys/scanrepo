@@ -9,9 +9,9 @@ import unittest
 from tests.gitutil import _ENV
 
 
-def git(root, *args):
+def git(root, *args, input=None):
     return subprocess.run(["git", *args], cwd=root, env=_ENV, capture_output=True,
-                          text=True, check=True).stdout
+                          text=True, check=True, input=input).stdout
 
 
 class NpmLockInventoryTests(unittest.TestCase):
@@ -160,3 +160,37 @@ class NpmLockInventoryTests(unittest.TestCase):
         props = {p["name"]: p["value"] for p in bom["metadata"]["properties"]}
         self.assertEqual(props["scanrepo:npm:skip:link_not_resolved"], "1")
         self.assertEqual(props["scanrepo:npm:provisional"], "true")
+
+    def test_root_inventory_ignores_unrelated_overlimit_tree(self):
+        from scanrepo.git_snapshot import GitSnapshot, GitSnapshotOutputLimit
+
+        raw = self.lock({"node_modules/ok": {"version": "1.0.0"}})
+        initial = self.commit()
+        lock_blob = git(self.root, "rev-parse", f"{initial}:package-lock.json").strip()
+        dummy = git(self.root, "hash-object", "-w", "--stdin", input="fixture").strip()
+        large = git(
+            self.root, "mktree",
+            input="".join(f"100644 blob {dummy}\tf{i:06d}\n" for i in range(100_001)),
+        ).strip()
+        tree = git(self.root, "mktree", input=(
+            f"040000 tree {large}\tunrelated\n100644 blob {lock_blob}\tpackage-lock.json\n"
+        )).strip()
+        revision = git(self.root, "commit-tree", tree, "-m", "large fixture").strip()
+        with self.assertRaises(GitSnapshotOutputLimit):
+            list(GitSnapshot.from_checkout_root(self.root, revision).entries())
+        run = self.run_inventory(revision)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["lockfile_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(result["commit"], revision)
+        self.assertEqual([x["name"] for x in result["packages"]], ["ok"])
+
+    def test_directory_shrinkwrap_is_not_treated_as_absent(self):
+        self.lock({})
+        directory = self.root / "npm-shrinkwrap.json"
+        directory.mkdir()
+        (directory / "placeholder").write_text("fixture", encoding="utf-8")
+        run = self.run_inventory(self.commit())
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertEqual(run.stdout, "")
+        self.assertIn("authoritative npm lockfile is unsupported", run.stderr)
