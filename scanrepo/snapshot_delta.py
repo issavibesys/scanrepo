@@ -17,6 +17,10 @@ INVENTORY_SECONDS = 120
 PARTITION_SCHEME = "sha256-utf8-path-first-byte-v1"
 
 
+def partition_id(path):
+    return hashlib.sha256(path.encode("utf-8")).hexdigest()[:2]
+
+
 def inventory(snapshot, *, deadline, partitions=False):
     entries = {}
     seen = set()
@@ -48,7 +52,7 @@ def inventory(snapshot, *, deadline, partitions=False):
         data = (row + "\n").encode("ascii")
         digest.update(data)
         if partitions:
-            bucket = hashlib.sha256(path.encode("utf-8")).hexdigest()[:2]
+            bucket = partition_id(path)
             if bucket not in buckets:
                 buckets[bucket] = hashlib.sha256()
             buckets[bucket].update(data)

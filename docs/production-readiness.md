@@ -158,3 +158,13 @@ buckets. If either inventory is provisional, `changed_partition_ids` is null
 and the command still exits 2. Equal metadata digests do not authorize reuse of
 analysis, reports or evidence. Dependency invalidation, verified payload reuse
 and interrupted/resumed audit are not implemented by this command.
+
+`python3 -m scanrepo.snapshot_partition REPO COMMIT BUCKET INVENTORY_SHA256`
+rechecks a planned nonempty partition for the pinned commit. It fails before
+reporting a success if the inventory is provisional, the plan disagrees, a
+blob is unavailable or does not match its Git identity, or budgets are exceeded
+(1,024 files, 16 MiB per partition, 1 MiB per blob). It outputs counts and a
+digest over canonical `[path, mode, Git object ID, size, content SHA-256]` rows,
+not paths or source. The digest confirms only this local read; it is not a
+signature, an analyzed report, a persisted checkpoint or permission to reuse
+evidence across commits.
