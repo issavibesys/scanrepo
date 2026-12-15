@@ -1,4 +1,4 @@
-"""Reproducible, credential-free snapshot scale probe (not a release gate)."""
+"""Reproducible, credential-free snapshot scale regression (not certification)."""
 
 import json
 from pathlib import Path
@@ -74,6 +74,19 @@ def main():
             result = observe(root, commit)
             require_complete(result, expected)
             report["cases"].append({"name": name, "expected_files": expected, **result})
+            if name == "monorepo":
+                # Preserve the committed identity even when the checkout has
+                # a changed file, a deletion and an untracked package source.
+                package = root / "packages" / "unit_00"
+                (package / "module_0000.py").write_bytes(b"DIRTY = True\n")
+                (package / "module_0001.py").unlink()
+                (package / "untracked.py").write_bytes(b"UNTRACKED = True\n")
+                replay = observe(root, commit)
+                require_complete(replay, expected)
+                stable = {key: value for key, value in result.items() if key != "elapsed_s"}
+                if stable != {key: value for key, value in replay.items() if key != "elapsed_s"}:
+                    raise RuntimeError("Dirty monorepo changed the committed selection")
+                report["cases"].append({"name": "monorepo_dirty_replay", "expected_files": expected, **replay})
             if name == "small":
                 capped = observe(root, commit, limit=8)
                 if (capped["exit_status"], capped["coverage"], capped["selected_files"], capped["provisional"]) != (
