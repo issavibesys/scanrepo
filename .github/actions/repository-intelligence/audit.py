@@ -16,6 +16,7 @@ ACTION_DIR = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path[:0] = [str(ACTION_DIR), str(ACTION_DIR.parents[2])]
 from graph import python_graph, declared_dependencies
+from cargo_graph import cargo_graph
 from scanrepo.git_snapshot import GitSnapshot, GitSnapshotDeadline, GitSnapshotError
 
 PROMPT = Path(__file__).with_name('PROMPT.md').read_text(encoding='utf-8')
@@ -201,6 +202,7 @@ def main():
     commit=snapshot.commit
     rows=[]; all_symbols=[]; all_edges=[]; results=[]; synthesis_groups=[]
     graph_sources={}; graph_bytes=0; graph_skipped=[]; dependencies=[]
+    cargo_sources={}; cargo_bytes=0; cargo_skipped=[]; cargo_budget=4_000_000
     # Hard resource budgets: every unprocessed tracked entry remains in inventory.
     scanned_bytes=0; static_budget=64_000_000; graph_budget=16_000_000
     for row,entry in inventory(snapshot,patterns):
@@ -221,6 +223,11 @@ def main():
             row['status']='potential_secret_excluded'; continue
         row['blob_sha256']=hashlib.sha256(raw).hexdigest()
         dependencies.extend(declared_dependencies(row['path'],source))
+        if Path(row['path']).name == 'Cargo.toml':
+            if cargo_bytes+len(raw)<=cargo_budget:
+                cargo_sources[row['path']]=source; cargo_bytes+=len(raw)
+            else:
+                cargo_skipped.append(row['path'])
         if row['path'].endswith('.py'):
             if graph_bytes+len(raw)<=graph_budget:
                 graph_sources[row['path']]=source; graph_bytes+=len(raw)
@@ -271,10 +278,15 @@ def main():
     graph['skipped_by_graph_budget']=graph_skipped
     graph['scope']='processed Python sources only; consult inventory for excluded files'
     all_edges.extend(graph['edges'])
+    cargo=cargo_graph(cargo_sources)
+    cargo.update(commit=commit, skipped_by_graph_budget=cargo_skipped)
     status_counts={s:sum(r['status']==s for r in rows) for s in sorted({r['status'] for r in rows})}
     # Processing completeness does not imply semantic or runtime completeness.
     complete=bool(rows) and mode=='ai' and all(r['status'] in ('ai_slices_processed','empty_file') for r in rows) and synthesis is not None and len(included)==len(synthesis_groups) and not any(r.get('unresolved_count',0) or r.get('unmatched_symbols') for r in rows)
     manifest=dict(schema_version=2,commit=commit,mode=mode,static_bytes=scanned_bytes,static_byte_limit=static_budget,graph_bytes=graph_bytes,graph_byte_limit=graph_budget,graph_skipped=len(graph_skipped),provider_blocked=ai.blocked,tracked_files=len(rows),statuses=status_counts,ai_calls=ai.calls,ai_call_limit=ai.limit,synthesis_included=len(included),synthesis_available=len(synthesis_groups),synthesis_generated=bool(synthesis),unmatched_detected_symbols=sum(len(r.get('unmatched_symbols',[])) for r in rows),processing_gate_passed=complete,runtime_verified=False,semantic_completeness_verified=False)
+    manifest.update(cargo_manifests=cargo['manifest_count'], cargo_candidate_edges=len(cargo['edges']),
+                    cargo_unresolved=len(cargo['unresolved']), cargo_graph_skipped=len(cargo_skipped))
+    write_json(out/'cargo-graph.json',cargo)
     write_json(out/'manifest.json',manifest); write_json(out/'inventory.json',rows); write_json(out/'symbols.json',all_symbols); write_json(out/'edges.json',all_edges); write_json(out/'slices.json',results); write_json(out/'python-graph.json',graph); write_json(out/'dependencies.json',dict(schema_version=1,scope='declared names only; not a resolved SBOM',dependencies=dependencies))
     for lang in ('en','nl'):
         folder=out/lang; folder.mkdir(exist_ok=True)

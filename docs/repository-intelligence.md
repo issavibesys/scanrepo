@@ -66,3 +66,7 @@ python3 .github/actions/repository-intelligence/verify_report.py /path/to/report
 ```
 
 This detects missing/extra/tampered files, inconsistent coverage and incomplete bilingual pairs. It cannot authenticate the producer: a malicious producer could recompute hashes. Review AI text as untrusted and do not execute commands from reports. See `docs/production-readiness.md` for release gates.
+
+## Cargo declaration graph (static, experimental)
+
+`cargo-graph.json` adds a commit-bound graph of declared path dependencies from processed Cargo.toml files, including dependency aliases, dev/build/target scopes, and workspace inheritance candidates. The graph is included in the existing checksum index; it does not change the default scanner CLI or MCP. Cargo manifest input has a separate 4 MB graph budget and omissions remain explicit. Consult inventory.json for all exclusions. Registry and Git dependencies are names only; dependency URLs are not copied. No Cargo commands, feature evaluation, patch resolution, lockfile resolution or target code execution. Workspace membership and runtime call paths are not established. Missing target manifests are unresolved, not proof of missing code. This is additive evidence toward issue #3, not closure or a production readiness claim.
