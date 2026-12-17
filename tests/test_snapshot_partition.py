@@ -5,6 +5,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from scanrepo.git_snapshot import GitSnapshot, GitSnapshotError
+from scanrepo.snapshot_partition import verify_partition
 
 from tests.gitutil import git_init
 
@@ -54,6 +58,44 @@ class SnapshotPartitionTests(unittest.TestCase):
             self.assertEqual(mismatch.returncode, 2, mismatch.stderr)
             self.assertEqual(mismatch.stdout, "")
             self.assertIn("partition digest does not match", mismatch.stderr)
+
+    def test_shared_blob_is_verified_once_but_each_path_is_in_the_digest(self):
+        with tempfile.TemporaryDirectory() as path:
+            repo = Path(path)
+            names = ["first.py"]
+            key = hashlib.sha256(names[0].encode()).hexdigest()[:2]
+            for i in range(10_000):
+                name = f"copy-{i}.py"
+                if hashlib.sha256(name.encode()).hexdigest()[:2] == key:
+                    names.append(name)
+                    if len(names) == 3:
+                        break
+            self.assertEqual(len(names), 3)
+            payload = b"fixture = 1\n"
+            for name in names:
+                (repo / name).write_bytes(payload)
+            commit = git_init(repo)
+            plan = self.plan(repo, commit)[key]
+            args = (repo, commit, key, plan["inventory_sha256"])
+            with patch.object(GitSnapshot, "read_blob", autospec=True,
+                              side_effect=GitSnapshot.read_blob) as read:
+                result = verify_partition(*args)
+            self.assertEqual(read.call_count, 1)
+            rows = [
+                json.dumps([name, "100644", read.call_args.args[1].oid, len(payload),
+                            hashlib.sha256(payload).hexdigest()], separators=(",", ":"))
+                for name in sorted(names)
+            ]
+            self.assertEqual(result["payload_rows_sha256"],
+                             hashlib.sha256(("\n".join(rows) + "\n").encode()).hexdigest())
+            self.assertEqual((result["verified_files"], result["verified_bytes"]),
+                             (3, 3 * len(payload)))
+            cli = self.run_module("scanrepo.snapshot_partition", *args)
+            self.assertEqual(cli.returncode, 0, cli.stderr)
+            self.assertEqual(json.loads(cli.stdout), result)
+            with patch("scanrepo.snapshot_partition.MAX_PARTITION_BYTES", 2 * len(payload)):
+                with self.assertRaisesRegex(GitSnapshotError, "exceeds verification budget"):
+                    verify_partition(*args)
 
     def test_overbudget_or_missing_blob_does_not_emit_verification(self):
         with tempfile.TemporaryDirectory() as path:

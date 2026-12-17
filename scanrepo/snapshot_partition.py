@@ -34,13 +34,17 @@ def verify_partition(root, commit, bucket, expected_sha256):
             or any(entries[path][2] > MAX_BLOB_BYTES for path in scope)):
         raise GitSnapshotError("partition exceeds verification budget")
     digest = hashlib.sha256()
+    verified_hashes: dict[tuple[str, int], str] = {}
     for path in scope:
         if time.monotonic() >= deadline:
             raise GitSnapshotDeadline("Git partition deadline exceeded")
         mode, oid, size = entries[path]
-        entry = GitTreeEntry(path.encode("utf-8"), mode, "blob", oid, size)
-        data = snapshot.read_blob(entry, max_bytes=MAX_BLOB_BYTES)
-        row = json.dumps([path, mode, oid, size, hashlib.sha256(data).hexdigest()],
+        key = (oid, size)
+        if key not in verified_hashes:
+            entry = GitTreeEntry(path.encode("utf-8"), mode, "blob", oid, size)
+            data = snapshot.read_blob(entry, max_bytes=MAX_BLOB_BYTES)
+            verified_hashes[key] = hashlib.sha256(data).hexdigest()
+        row = json.dumps([path, mode, oid, size, verified_hashes[key]],
                          ensure_ascii=True, separators=(",", ":"))
         digest.update((row + "\n").encode("ascii"))
     return {

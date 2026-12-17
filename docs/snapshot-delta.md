@@ -28,3 +28,9 @@ This is a first input to incremental invalidation (#5), not a persistent
 cache, dependency analysis, or interruption/resume implementation.
 `python3 -m unittest -v tests.test_snapshot_delta` exercises the real
 entry point with disposable local commits and dirty worktree controls.
+
+The separate `scanrepo.snapshot_partition` verifier reads and checks each
+distinct Git blob once per invocation. Each tracked path still contributes
+its own row and byte count; repeated blobs do not increase the allowed
+partition size. The temporary SHA-256 values are discarded after the
+invocation and are never reused across commits or runs.
